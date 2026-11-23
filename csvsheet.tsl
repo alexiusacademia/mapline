@@ -65,7 +65,7 @@ view CsvSheet(ws: bind core.Workspace, path: String, text: String, columns: core
                 }
             }
         }
-        Text("Longitudes and latitudes in degrees (WGS 84).").font(size: 11).color(.secondary)
+        Text("Degrees (WGS 84), as 15.0923 or 15°05'32.4\"N.").font(size: 11).color(.secondary)
         if problem != "" {
             Text(problem).font(size: 12).color(.red)
         }

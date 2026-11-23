@@ -210,3 +210,33 @@ test "a project saves and opens again" {
     expect(a > 0)
     expect(core.workspaceFromJson("\{\"program\":\"Other\"}").error() != nil)
 }
+
+test "coordinates in degrees, minutes and seconds" {
+    expect(abs(core.parseCoordinate("15°05'32.4”N") - 15.0923333) < 0.000001)
+    expect(abs(core.parseCoordinate("120°51'46.2\"E") - 120.8628333) < 0.000001)
+    expect(abs(core.parseCoordinate(" 15°14'16.9\"N ") - 15.2380278) < 0.000001)
+    expect(abs(core.parseCoordinate("33° 52′ 4″ S") + 33.8677778) < 0.000001)
+    expect(abs(core.parseCoordinate("W 70 30 00") + 70.5) < 0.000001)
+    expect(abs(core.parseCoordinate("120:51:46.2E") - 120.8628333) < 0.000001)
+    expect(core.parseCoordinate("-120.98") == -120.98)
+    expect(core.parseCoordinate("14,5995") == 14.5995)
+    expect(!core.parseCoordinate("abc").isFinite)
+    expect(!core.parseCoordinate("15°75'N").isFinite)
+    expect(!core.parseCoordinate("").isFinite)
+}
+
+test "a CSV with DMS coordinates, a BOM and CRLF lines" {
+    let dms = "name,lat,lon\r\nSabo dam A,15°05'32.4”N,\"120°51'46.2\"\"E\"\r\nSabo dam B,\"15°14'16.9\"\"N \",\"121°00'54.2\"\"E\"\r\n"
+    let cols = core.csvColumns(dms).value() ?? core.CsvColumns()
+    expect(cols.lon == "lon" && cols.lat == "lat" && cols.name == "name")
+    match core.csvLayer(dms, name: "sabo", nameField: "name", lon: "lon", lat: "lat") {
+        .ok(r) -> {
+            let (layer, skipped) = r
+            expect(skipped == 0)
+            expect(layer.geoms.count == 2)
+            expect(abs(layer.geoms[1].parts[0][0] - 121.0150556) < 0.000001)
+            expect(abs(layer.geoms[1].parts[0][1] - 15.2380278) < 0.000001)
+        }
+        .failure(e) -> expect(e.message == "")
+    }
+}

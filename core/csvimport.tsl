@@ -67,9 +67,20 @@ public fn csvLayer(_ text: String, name: String, nameField: String, lon: String,
         return Result.failure(error: Error("choose the columns of the longitude and the latitude"))
     }
     var layer = try cartography.readCSV(text, name: name, x: lon, y: lat, crs: cartography.lonLat())
+    // The points from the two columns, read here so that degrees, minutes
+    // and seconds work too (cartography reads plain numbers only).
+    let xc = layer.columnIndex(lon) ?? -1
+    let yc = layer.columnIndex(lat) ?? -1
+    if xc < 0 || yc < 0 {
+        return Result.failure(error: Error("it has no field called \"{if xc < 0 { lon } else { lat }}\""))
+    }
     var bad: [Int] = []
-    for (i, g) in layer.geoms.enumerated() {
-        if !hasPoint(g) {
+    for i in 0..layer.geoms.count {
+        let x = coordinateIn(layer.columns[xc], i)
+        let y = coordinateIn(layer.columns[yc], i)
+        if x.isFinite && y.isFinite && abs(x) <= 360.0 && abs(y) <= 90.0 {
+            layer.geoms[i] = cartography.pointGeometry(x, y)
+        } else {
             bad.append(i)
         }
     }
@@ -86,6 +97,81 @@ public fn csvLayer(_ text: String, name: String, nameField: String, lon: String,
     }
     layer.modified = false
     Result.ok(value: (layer, bad.count))
+}
+
+fn coordinateIn(_ c: cartography.Column, _ row: Int) -> Float {
+    if c.isNumeric() { c.number(row) } else { parseCoordinate(c.display(row)) }
+}
+
+/// A longitude or latitude in degrees from text: decimal degrees
+/// ("14.5995", "-120.98", "14,5995"), or degrees, minutes and seconds in
+/// the usual ways ("15°05'32.4\"N", "15° 5′ 32.4″ N", "N 15 05 32.4",
+/// "120:51:46.2E"). S and W (or a leading minus) make it
+/// negative. NaN when it isn't one.
+public fn parseCoordinate(_ text: String) -> Float {
+    let nan = 0.0 / 0.0
+    var t = text.trim().uppercase()
+    if t == "" {
+        return nan
+    }
+    if !t.contains(".") && t.occurrences(of: ",") == 1 {
+        t = t.replace(",", with: ".")
+    }
+    var nums: [Float] = []
+    var cur = ""
+    var negative = false
+    var hemi = ""
+    for c in t.characters {
+        if "0123456789.".contains(c) {
+            cur += c
+            continue
+        }
+        if cur != "" {
+            if let x = Float(cur) {
+                nums.append(x)
+            } else {
+                return nan
+            }
+            cur = ""
+        }
+        if c == "-" && nums.isEmpty && hemi == "" {
+            negative = true
+        } else if c == "N" || c == "S" || c == "E" || c == "W" {
+            if hemi != "" {
+                return nan
+            }
+            hemi = c
+        } else if "ABCDFGHIJKLMOPQRTUVXYZ".contains(c) {
+            return nan
+        }
+    }
+    if cur != "" {
+        if let x = Float(cur) {
+            nums.append(x)
+        } else {
+            return nan
+        }
+    }
+    if nums.isEmpty || nums.count > 3 {
+        return nan
+    }
+    var v = nums[0]
+    if nums.count > 1 {
+        if nums[1] >= 60.0 {
+            return nan
+        }
+        v += nums[1] / 60.0
+    }
+    if nums.count > 2 {
+        if nums[2] >= 60.0 {
+            return nan
+        }
+        v += nums[2] / 3600.0
+    }
+    if negative || hemi == "S" || hemi == "W" {
+        v = -v
+    }
+    v
 }
 
 fn hasPoint(_ g: cartography.Geometry) -> Bool {
