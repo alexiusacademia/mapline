@@ -13,6 +13,10 @@ OUT=${OUT:-$PWD/build/smoke}
 S=$PWD/samples
 mkdir -p "$OUT"
 rm -f "$OUT/t.smap"
+# The app's own files (the kept session, river names) go here, not into
+# the user's Application Support.
+export SIMPLEMAP_DATA="$OUT/data"
+rm -rf "$SIMPLEMAP_DATA"
 "$TESSEL" test tests
 "$TESSEL" build . -o build/simplemap >/dev/null
 fail=0
@@ -31,7 +35,7 @@ dragto \"countries\" \"Group\"
 rightclick \"Group\"; click \"Rename…\"; key cmd+a; type Natural Earth; key enter
 answer \"$OUT/t.smap\"; menu \"File\" \"Save Project\"; wait 0.5
 snapshot $OUT/1-built.png
-tree" ./build/simplemap > "$OUT/1.log" 2>&1
+tree" ./build/simplemap > "$OUT/1.log" 2>&1 || true
 check "$OUT/1.log" 'Text "Natural Earth"' "group made and renamed"
 check "$OUT/1.log" 'MenuItem "Natural Earth" checked' "layers moved into the group"
 check "$OUT/1.log" 'Text "ph-cities"' "CSV imported as a layer"
@@ -43,9 +47,24 @@ click 640 260; wait 0.3
 click 270 155; wait 0.5
 click \"One for all\"; click \"By value\"; wait 0.3
 snapshot $OUT/2-reopened.png
-tree" ./build/simplemap > "$OUT/2.log" 2>&1
+tree" ./build/simplemap > "$OUT/2.log" 2>&1 || true
 check "$OUT/2.log" 'Text "Natural Earth"' "project reopened with its group"
 check "$OUT/2.log" 'Text "Philippines"' "clicked feature listed"
 check "$OUT/2.log" 'Text "CONTINENT"' "style editor offers fields"
+
+# Changes are kept without saving: a fresh start shows them again.
+rm -rf "$SIMPLEMAP_DATA"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"; wait 0.5
+menu \"Layer\" \"New Group\"
+dragto \"ph-cities\" \"Group\"
+click 40 132; wait 0.3
+menu \"View\" \"Basemap\" \"Esri Light Gray (no names)\"; wait 2
+quit" ./build/simplemap > "$OUT/3.log" 2>&1 || true
+TESSEL_SCRIPT="size 1200 780; wait 1; tree" ./build/simplemap > "$OUT/4.log" 2>&1 || true
+check "$OUT/4.log" 'Text "ph-cities"' "layers kept after a restart"
+check "$OUT/4.log" 'Text "Group"' "groups kept after a restart"
+check "$OUT/4.log" 'Esri Light Gray (no names)' "basemap kept after a restart"
+check "$OUT/4.log" 'Icon eyeOff' "hidden layer kept hidden after a restart"
 
 [ $fail = 0 ] && echo "smoke: all passed" || { echo "smoke: failures"; exit 1; }

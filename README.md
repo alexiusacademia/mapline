@@ -17,6 +17,18 @@ on the [cartography](https://cartography-package.syncster.dev) package.
   names: Esri Light Gray, Dark Gray or Shaded Relief (no names), or
   imagery. `tools/places` rebuilds the file from Natural Earth's
   `ne_10m_populated_places_simple` shapefile.
+- **River and creek names:** the T button (or Layer → Download River Names
+  for This View) downloads the named rivers, creeks and canals in view
+  from OpenStreetMap (Overpass API, keyless; up to about 110 × 110 km at a
+  time). They're kept in `~/Library/Application Support/SimpleMap/
+  rivers.geojson`, each download adds to them, and they're a layer like any
+  other (styled, toggled). Data © OpenStreetMap contributors (ODbL),
+  credited on the map while shown.
+- **Everything is kept:** every change (layers, styles, order, groups,
+  visibility, basemap, the view) is saved a second after it settles, to
+  `session.smap` beside the river names, and to the project file when one
+  is open, so the app reopens as it was left. `SIMPLEMAP_DATA` points the
+  app at another folder (the smoke test uses it).
 - **Map (right):** pan, zoom, fit, scale bar, optional legend and north
   arrow; a place search (OpenStreetMap Nominatim) above it.
 - **Files:** GeoJSON, Shapefile, GeoPackage, KML, GPX, WKT, GeoTIFF, ASCII
@@ -27,7 +39,7 @@ on the [cartography](https://cartography-package.syncster.dev) package.
 - **Styles:** one color, by value, or by range (natural breaks, equal
   intervals, quantiles, pretty breaks) with color ramps; outline, width,
   size, marker, opacity, labels. Rasters: gray, ramp or hillshade.
-- **Projects:** `.smap` (JSON). Layers from files are saved by path;
+- **Projects:** `.smap` (JSON), kept up to date automatically once saved. Layers from files are saved by path;
   layers made in the app (CSV, search results) or changed are saved inside.
 - Export the map as a PNG.
 

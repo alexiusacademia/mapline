@@ -28,6 +28,8 @@ public struct LayerInfo {
     /// For place names: the rank its features show up to now (-1: not
     /// worked out yet).
     shownRank: Int = -1
+    /// Its place among the layers its file gives.
+    part: Int = 0
 }
 
 /// A folder of layers.
@@ -155,11 +157,11 @@ public struct Workspace {
 
     /// Adds a layer on top (of its group's block if `group` is given) and
     /// gives its id.
-    fn addLayer(_ layer: cartography.Layer, path: String = "", group: String = "") -> Int {
+    fn addLayer(_ layer: cartography.Layer, path: String = "", group: String = "", part: Int = 0) -> Int {
         let id = nextId
         nextId += 1
         map.add(layer)
-        infos.append(LayerInfo(id: id, group: group, path: path))
+        infos.append(LayerInfo(id: id, group: group, path: path, part: part))
         if group != "" {
             if groupIndex(group) == nil {
                 groups.append(Group(name: group))
@@ -416,6 +418,7 @@ public struct Workspace {
     fn setGroupOpen(_ name: String, _ on: Bool) {
         if let gi = groupIndex(name) {
             groups[gi].open = on
+            dirty = true
         }
     }
 
@@ -435,6 +438,88 @@ public struct Workspace {
         }
         updatePlaces()
         Result.ok(value: id)
+    }
+
+    /// The river names layer's id, if it's on the map.
+    fn riversId() -> Int? {
+        for f in infos {
+            if f.role == riversRole() {
+                return f.id
+            }
+        }
+        nil
+    }
+
+    /// Adds downloaded waterways to the river names layer (made, from what
+    /// `file` keeps, if it isn't on the map), and keeps them all in `file`.
+    /// Gives how many were new.
+    fn addRivers(_ downloaded: cartography.Layer, file: String) -> Result<Int> {
+        var base = keptRivers(file) ?? styleRivers(cartography.Layer(name: riversName(), crs: cartography.lonLat(), geomKind: .line))
+        if base.columns.isEmpty {
+            base.columns = [cartography.textColumn(name: "name", values: []), cartography.textColumn(name: "kind", values: []),
+                            cartography.numberColumn(name: "osm_id", values: [], whole: true)]
+        }
+        var index = -1
+        if let id = riversId() {
+            index = indexOf(id) ?? -1
+        }
+        if index >= 0 {
+            // The layer's own look stays; its features are those kept.
+            let shown = map.layers[index]
+            base.style = shown.style
+            base.labels = shown.labels
+            base.opacity = shown.opacity
+            base.minScale = shown.minScale
+            base.maxScale = shown.maxScale
+        }
+        let (merged, added) = mergeWaterways(base, downloaded)
+        if let e = writeText(path: file, text: cartography.geoJSON(merged)) {
+            return Result.failure(error: e)
+        }
+        var layer = merged
+        layer.modified = false
+        if index >= 0 {
+            map.layers[index] = layer
+            map.refresh(index)
+            dirty = true
+        } else {
+            let id = addLayer(layer, path: file)
+            if let i = indexOf(id) {
+                infos[i].role = riversRole()
+            }
+        }
+        Result.ok(value: added)
+    }
+
+    /// Puts the river names kept from earlier downloads on the map.
+    fn showKeptRivers(file: String) -> Bool {
+        if riversId() != nil {
+            return true
+        }
+        if let l = keptRivers(file) {
+            let id = addLayer(l, path: file)
+            if let i = indexOf(id) {
+                infos[i].role = riversRole()
+            }
+            return true
+        }
+        false
+    }
+
+    /// The credit the map's own data needs: OpenStreetMap's for river
+    /// names while they show (ODbL).
+    fn updateCredit() {
+        var credit = ""
+        if let id = riversId() {
+            if let i = indexOf(id) {
+                if map.layers[i].visible {
+                    credit = "River names © OpenStreetMap contributors"
+                }
+            }
+        }
+        if map.credit != credit {
+            map.credit = credit
+        }
     }
 
     /// Shows the place names the scale calls for. Cheap when nothing

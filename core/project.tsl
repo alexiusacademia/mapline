@@ -35,6 +35,8 @@ public struct SavedLayer {
 public struct SavedProject {
     program: String = "SimpleMap"
     format: Int = 1
+    /// In the automatic session copy: the project file it mirrors, if any.
+    projectPath: String = ""
     basemap: String = "None"
     groups: [Group] = []
     /// Bottom-first, as the map draws them; the basemap isn't one.
@@ -46,7 +48,7 @@ public struct SavedProject {
 
 /// The project's text.
 public fn projectJson(_ ws: Workspace) -> String {
-    var p = SavedProject(basemap: ws.basemap, groups: ws.groups,
+    var p = SavedProject(projectPath: ws.path, basemap: ws.basemap, groups: ws.groups,
                          centerX: ws.map.vp.centerX, centerY: ws.map.vp.centerY, scale: ws.map.vp.scale)
     for (i, info) in ws.infos.enumerated() {
         if info.basemap {
@@ -64,9 +66,12 @@ public fn projectJson(_ ws: Workspace) -> String {
         } else if info.role == placesRole() {
             // Found again from the app's own file when opened.
             s.path = "places"
+        } else if info.role == riversRole() {
+            // Found again from what this Mac keeps of the downloads.
+            s.path = "rivers"
         } else if info.path != "" && !l.modified && fileExists(info.path) {
             s.path = info.path
-            s.part = partOf(info.path, l.name)
+            s.part = info.part
         } else if l.kind == .vector {
             s.geojson = cartography.geoJSON(l)
         } else {
@@ -76,14 +81,6 @@ public fn projectJson(_ ws: Workspace) -> String {
         p.layers.append(s)
     }
     toJson(p, pretty: true)
-}
-
-// Which of a file's layers is called `name` (0 if none).
-fn partOf(_ path: String, _ name: String) -> Int {
-    if let layers = cartography.readLayers(path).value() {
-        return layers.firstIndex(where: { l in l.name == name }) ?? 0
-    }
-    0
 }
 
 /// Writes the project to `path`.
@@ -108,6 +105,14 @@ public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Worksp
         var from = ""
         if s.tileUrl != "" {
             layer = cartography.xyzLayer(url: s.tileUrl, name: s.name, attribution: s.attribution, minZoom: s.minZoom, maxZoom: s.maxZoom)
+        } else if s.role == riversRole() {
+            if let l = keptRivers(riversFile()) {
+                layer = l
+                from = riversFile()
+            } else {
+                problems.append("{s.name}: the downloaded river names aren't on this Mac; download them again")
+                continue
+            }
         } else if s.role == placesRole() {
             match offlinePlaceNames(placesFile()) {
                 .ok(l) -> {
@@ -159,7 +164,7 @@ public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Worksp
         layer.minScale = s.minScale
         layer.maxScale = s.maxScale
         layer.modified = false
-        let id = ws.addLayer(layer, path: from)
+        let id = ws.addLayer(layer, path: from, part: s.part)
         if let i = ws.indexOf(id) {
             ws.infos[i].group = s.group
             ws.infos[i].shown = s.shown
@@ -174,12 +179,14 @@ public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Worksp
     }
     ws.applyVisibility()
     if p.scale > 0.0 {
+        // The saved view, not a fit, when the map first gets its size.
+        ws.map.vp.fitFirst = false
         ws.map.vp.centerX = p.centerX
         ws.map.vp.centerY = p.centerY
         ws.map.vp.scale = p.scale
     }
     ws.updatePlaces()
-    ws.path = path
+    ws.path = if path != "" { path } else { p.projectPath }
     ws.dirty = false
     Result.ok(value: (ws, problems))
 }
@@ -193,4 +200,46 @@ public fn openProject(_ path: String) -> Result<(Workspace, [String])> {
 /// The files SimpleMap opens as layers.
 public fn layerFileTypes() -> [String] {
     ["geojson", "json", "shp", "gpkg", "kml", "gpx", "csv", "tsv", "wkt", "tif", "tiff", "asc", "hgt"]
+}
+
+// ----- the automatic session -----
+
+/// The folder SimpleMap keeps its own files in: Application Support, or
+/// $SIMPLEMAP_DATA (for test runs, so they leave the user's map alone).
+public fn dataFolder() -> String {
+    let own = environment(name: "SIMPLEMAP_DATA") ?? ""
+    if own != "" {
+        let _made = createFolder(path: own)
+        return own
+    }
+    appDataFolder("SimpleMap")
+}
+
+/// Where the map is kept between runs of the app.
+public fn sessionFile() -> String {
+    joinPath(dataFolder(), "session.smap")
+}
+
+/// Keeps the map in `file` (and in its project file, if it has one).
+public fn saveSession(_ ws: Workspace, _ file: String) -> Error? {
+    let text = projectJson(ws)
+    if let e = writeText(path: file, text: text) {
+        return e
+    }
+    if ws.path != "" {
+        return writeText(path: ws.path, text: text)
+    }
+    nil
+}
+
+/// The map as it was when the app last ran, or a new one.
+public fn restoreSession(_ file: String) -> Workspace {
+    if fileExists(file) {
+        if let text = readText(file).value() {
+            if let r = workspaceFromJson(text).value() {
+                return r.0
+            }
+        }
+    }
+    startWorkspace()
 }

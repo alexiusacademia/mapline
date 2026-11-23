@@ -288,3 +288,58 @@ test "place-name layers and tile layers survive a project" {
     expect(back.map.layers[2].labels.size == 15.0)
     expect(back.basemap == "Esri Light Gray (no names)")
 }
+
+let osmJson = "\{\"version\":0.6,\"elements\":[\{\"type\":\"way\",\"id\":11,\"bounds\":\{\"minlat\":15.0},\"geometry\":[\{\"lat\":15.0,\"lon\":120.9},\{\"lat\":15.1,\"lon\":121.0}],\"tags\":\{\"name\":\"Pampanga River\",\"waterway\":\"river\"}},\{\"type\":\"way\",\"id\":12,\"geometry\":[\{\"lat\":15.2,\"lon\":120.8},\{\"lat\":15.25,\"lon\":120.85}],\"tags\":\{\"name\":\"Bambang Creek\",\"waterway\":\"stream\"}},\{\"type\":\"way\",\"id\":13,\"geometry\":[\{\"lat\":15.2,\"lon\":120.8}],\"tags\":\{\"name\":\"Too short\",\"waterway\":\"stream\"}}]}"
+
+test "river names from an Overpass answer" {
+    let l = core.parseWaterways(osmJson).value() ?? cartography.Layer()
+    expect(l.geoms.count == 2)
+    expect(l.geomKind == .line)
+    expect(l.columns[0].display(1) == "Bambang Creek")
+    expect(l.columns[1].display(1) == "stream")
+    expect(l.columns[2].number(0) == 11.0)
+    expect(core.parseWaterways("<html>busy</html>").error() != nil)
+    expect(core.riversQuery(south: 14.9, west: 120.7, north: 15.3, east: 121.1).contains("(14.9,120.7,15.3,121.1)"))
+}
+
+test "downloads add to the kept river names, without repeats" {
+    let file = "/tmp/simplemap-test-rivers.geojson"
+    let _gone = deleteFile(file)
+    var ws = core.startWorkspace(basemap: "None")
+    let l = core.parseWaterways(osmJson).value() ?? cartography.Layer()
+    expect(ws.addRivers(l, file: file).value() == 2)
+    let id = ws.riversId() ?? 0
+    let i = ws.indexOf(id) ?? 0
+    expect(ws.map.layers[i].labels.enabled && ws.map.layers[i].labels.followLine)
+    ws.map.layers[i].labels.size = 14
+    // The same answer again: nothing new; the look stays.
+    expect(ws.addRivers(l, file: file).value() == 0)
+    expect(ws.map.layers[ws.indexOf(id) ?? 0].labels.size == 14.0)
+    expect(ws.map.layers[ws.indexOf(id) ?? 0].geoms.count == 2)
+    // Kept on disk: a new map shows them again.
+    var other = core.startWorkspace(basemap: "None")
+    expect(other.showKeptRivers(file: file))
+    expect(other.map.layers[0].geoms.count == 2)
+    let _done = deleteFile(file)
+}
+
+test "the session keeps the map, its project file and its view" {
+    var ws = core.startWorkspace(basemap: "OpenTopoMap")
+    let _a = ws.addLayer(pointsLayer("Mine"))
+    ws.path = "/tmp/simplemap-test-project.smap"
+    ws.map.vp.centerX = 1000.0
+    ws.map.vp.centerY = 2000.0
+    ws.map.vp.scale = 0.5
+    let file = "/tmp/simplemap-test-session.smap"
+    expect(core.saveSession(ws, file) == nil)
+    expect(fileExists(ws.path))
+    let back = core.restoreSession(file)
+    expect(back.path == "/tmp/simplemap-test-project.smap")
+    expect(back.basemap == "OpenTopoMap")
+    expect(names(back) == ["Mine"])
+    expect(!back.map.vp.fitFirst && back.map.vp.scale == 0.5)
+    let fresh = core.restoreSession("/tmp/simplemap-no-such-session.smap")
+    expect(fresh.basemap == "OpenStreetMap" && fresh.idsTopFirst().isEmpty)
+    let _x = deleteFile(file)
+    let _y = deleteFile(ws.path)
+}

@@ -12,7 +12,8 @@ import cartography
 import "core"
 
 app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["smap"]) {
-    state ws = core.startWorkspace()
+    // The map as it was when the app last ran: every change is kept.
+    state ws = core.restoreSession(core.sessionFile())
     state pane = 290.0
     state mouse = ""
     state featureTitle = ""
@@ -29,10 +30,15 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     state csvColumns = core.CsvColumns()
     state showAbout = false
     state ticker = -1
+    state lastKey = ""
+    state stable = 0
+    state pending = false
+    state riverNote = ""
 
     HSplit(size: pane) {
         LayersPane(ws: ws, featureTitle: featureTitle, feature: feature,
-                   onAddFiles: { addFiles() }, onImportCsv: { importCsv() }, onAddPlaces: { online in addPlaces(online) })
+                   onAddFiles: { addFiles() }, onImportCsv: { importCsv() }, onAddPlaces: { online in addPlaces(online) },
+                   onDownloadRivers: { downloadRivers() }, onShowRivers: { showRivers() })
             .frame(minWidth: 220)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -71,8 +77,9 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     }
     .statusBar {
         Text(if ws.path == "" { "Untitled" } else { ws.path.fileName })
-        if ws.dirty {
-            Text("Edited")
+            .tooltip("Changes are kept as you make them")
+        if riverNote != "" {
+            Text(riverNote)
         }
         Spacer()
         Text(mouse)
@@ -111,6 +118,9 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                 MenuItem("Online (Esri)") { addPlaces(true) }
                 MenuItem("Offline (Natural Earth)") { addPlaces(false) }
             }
+            MenuItem("Download River Names for This View") { downloadRivers() }
+            MenuItem("Show Downloaded River Names") { showRivers() }
+                .disabled(ws.riversId() != nil || !fileExists(core.riversFile()))
             MenuDivider()
             MenuItem("New Group", shortcut: "cmd+g") {
                 let _name = ws.newGroup()
@@ -131,17 +141,17 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         AboutSheet()
     }
     .onAppear {
-        // Offline place names follow the scale.
+        // Offline place names follow the scale, and changes are kept
+        // once they've settled for a second.
         if ticker < 0 {
-            ticker = every(seconds: 0.25) { ws.updatePlaces() }
+            ticker = every(seconds: 0.25) { tick() }
         }
     }
     .onDrop { path in openPath(path) }
     .onOpenFile { path in openPath(path) }
     .onCloseRequest {
-        if !ws.dirty || confirm("Close without saving?", message: "The map has changes that aren't saved.", confirmLabel: "Close") {
-            closeWindow()
-        }
+        keep()
+        closeWindow()
     }
 
     // ----- layers -----
@@ -178,7 +188,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     fn openPath(_ path: String) {
         let ext = path.fileExtension.lowercase()
         if ext == "smap" {
-            if !ws.dirty || confirm("Open “{path.fileName}” without saving this map?", confirmLabel: "Open") {
+            if keepsUntitled("Open “{path.fileName}”?") {
                 openProjectAt(path)
             }
             return
@@ -192,13 +202,13 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             .ok(layers) -> {
                 let first = ws.idsTopFirst().isEmpty
                 var last = 0
-                for l in layers {
+                for (k, l) in layers.enumerated() {
                     var layer = l
                     // Areas let the basemap show through.
                     if layer.kind == .vector && layer.geomKind == .polygon {
                         layer.opacity = 0.7
                     }
-                    last = ws.addLayer(layer, path: path)
+                    last = ws.addLayer(layer, path: path, part: k)
                 }
                 if first && last > 0 {
                     ws.zoomToAll()
@@ -216,6 +226,84 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                     showNotice("{ws.basemap} has its own names: pick a basemap marked “no names” to see only these")
                 }
             }
+        }
+    }
+
+    // ----- keeping changes -----
+
+    fn tick() {
+        ws.updatePlaces()
+        ws.updateCredit()
+        let key = "{ws.map.vp.centerX},{ws.map.vp.centerY},{ws.map.vp.scale},{ws.map.version}"
+        if key != lastKey {
+            lastKey = key
+            stable = 0
+            pending = true
+        } else {
+            stable += 1
+        }
+        if ws.dirty {
+            pending = true
+        }
+        if pending && stable >= 4 {
+            keep()
+        }
+    }
+
+    // Keeps the map for the next run (and in its project file, if any).
+    fn keep() {
+        pending = false
+        if let e = core.saveSession(ws, core.sessionFile()) {
+            riverNote = "Couldn't keep the changes: {e.message}"
+        } else {
+            ws.dirty = false
+        }
+    }
+
+    // Leaving an untitled map with layers loses it (it isn't in a file):
+    // asks first.
+    fn keepsUntitled(_ question: String) -> Bool {
+        if ws.path != "" || ws.idsTopFirst().isEmpty {
+            return true
+        }
+        confirm(question, message: "This map isn't saved as a project, so its layers will be gone. Save it first with File → Save Project As….", confirmLabel: "Continue")
+    }
+
+    // ----- river names -----
+
+    fn downloadRivers() {
+        let (south, west, north, east) = core.viewLonLat(ws.map)
+        let area = (north - south) * (east - west)
+        if area > core.riversMaxArea() {
+            alert("Zoom in to download river names",
+                  message: "The view covers {area.formatted(decimals: 1)} square degrees; downloads are limited to {core.riversMaxArea().formatted(decimals: 0)} (about 110 × 110 km) to go easy on OpenStreetMap's servers.",
+                  kind: .info)
+            return
+        }
+        riverNote = "Downloading river names…"
+        core.downloadWaterways(south: south, west: west, north: north, east: east) { r in
+            match r {
+                .failure(e) -> {
+                    riverNote = ""
+                    alert("Couldn't download river names", message: e.message, kind: .error)
+                }
+                .ok(layer) -> match ws.addRivers(layer, file: core.riversFile()) {
+                    .failure(e) -> {
+                        riverNote = ""
+                        alert("Couldn't keep the river names", message: e.message, kind: .error)
+                    }
+                    .ok(added) -> {
+                        riverNote = ""
+                        showNotice(if added == 0 { "No new river names here" } else { "{added} river and creek lines added" })
+                    }
+                }
+            }
+        }
+    }
+
+    fn showRivers() {
+        if !ws.showKeptRivers(file: core.riversFile()) {
+            showNotice("No river names downloaded yet")
         }
     }
 
@@ -266,7 +354,8 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     // ----- projects -----
 
     fn newMap() {
-        if !ws.dirty || confirm("Start a new map without saving this one?", confirmLabel: "New Map") {
+        if keepsUntitled("Start a new map?") {
+            keep()
             ws = core.sizedLike(core.startWorkspace(), ws)
             featureTitle = ""
             feature = []
@@ -285,6 +374,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             .ok(r) -> {
                 let (opened, problems) = r
                 ws = core.sizedLike(opened, ws)
+                keep()
                 featureTitle = ""
                 feature = []
                 if !problems.isEmpty {
@@ -314,7 +404,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             alert("Couldn't save", message: e.message, kind: .error)
         } else {
             ws.path = path
-            ws.dirty = false
+            keep()
             showNotice("Saved {path.fileName}")
         }
     }

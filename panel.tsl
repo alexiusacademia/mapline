@@ -17,7 +17,8 @@ struct FieldValue {
 }
 
 view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldValue],
-                onAddFiles: fn(), onImportCsv: fn(), onAddPlaces: fn(Bool)) {
+                onAddFiles: fn(), onImportCsv: fn(), onAddPlaces: fn(Bool),
+                onDownloadRivers: fn(), onShowRivers: fn()) {
     state dropBottom = false
     state placesMenu = false
 
@@ -53,6 +54,19 @@ view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldVa
                             onAddPlaces(false)
                         }
                         Text("7,342 cities and towns, more as you zoom in; can be styled.").font(size: 11).color(.secondary)
+                        Divider()
+                        Text("River and creek names").font(size: 13, weight: .semibold)
+                        Button("Download for This View") {
+                            placesMenu = false
+                            onDownloadRivers()
+                        }
+                        if ws.riversId() == nil && fileExists(core.riversFile()) {
+                            Button("Show Downloaded") {
+                                placesMenu = false
+                                onShowRivers()
+                            }
+                        }
+                        Text("From OpenStreetMap, for the area in view; kept on this Mac, and each download adds to them.").font(size: 11).color(.secondary)
                         if core.basemapHasNames(ws.basemap) {
                             Divider()
                             Text("{ws.basemap} prints its own names. Pick a basemap marked “no names” or imagery to see only these.")
@@ -79,7 +93,7 @@ view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldVa
                 for node in nodes {
                     match node {
                         .group(name) -> GroupRow(ws: ws, name: name).id("g:{name}")
-                        .layer(id) -> LayerRow(ws: ws, id: id, indent: ws.groupOf(id) != "").id("l:{id}")
+                        .layer(id) -> LayerRow(ws: ws, id: id, indent: ws.groupOf(id) != "", onDownloadRivers: onDownloadRivers).id("l:{id}")
                     }
                 }
                 // Dropping below the last row: to the bottom, out of groups.
@@ -159,7 +173,7 @@ view LayerSwatch(layer: cartography.Layer) {
     .frame(width: 16, height: 16)
 }
 
-view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool) {
+view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool, onDownloadRivers: fn()) {
     state targeted = false
     state styling = false
     state renaming = false
@@ -200,6 +214,8 @@ view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool) {
     .contextMenu {
         MenuItem("Zoom to Layer") { ws.zoomTo(id) }
             .disabled(layer.kind == .tiles)
+        MenuItem("Download More for This View") { onDownloadRivers() }
+            .hidden(ws.infos[i].role != core.riversRole())
         MenuItem("Style…") { styling = true }
         MenuItem("Rename…") {
             newName = layer.name
