@@ -1,0 +1,128 @@
+// SimpleMap: the sheet that imports points from a CSV. It shows the file's
+// columns with the name, longitude and latitude ones guessed, and puts the
+// points in a new layer or adds them to a point layer already on the map.
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+import "core"
+
+view CsvSheet(ws: bind core.Workspace, path: String, text: String, columns: core.CsvColumns, onDone: fn(String)) {
+    state nameField = ""
+    state lonField = ""
+    state latField = ""
+    // 0: a new layer; otherwise the id of the layer to add to.
+    state target = 0
+    state layerName = ""
+    state problem = ""
+
+    let pointLayers = ws.idsTopFirst().filter { id in isPointLayer(id) }
+
+    VStack(spacing: 12, alignment: .leading) {
+        Text("Import points from a CSV").font(size: 15, weight: .semibold)
+        Text(path.fileName).font(size: 12).color(.secondary)
+        Grid(alignment: .leading) {
+            GridRow {
+                Text("Name")
+                Picker(selection: nameField, style: .menu) {
+                    Text("(none)").tag("")
+                    for f in columns.fields {
+                        Text(f).tag(f)
+                    }
+                }
+            }
+            GridRow {
+                Text("Longitude")
+                Picker(selection: lonField, style: .menu) {
+                    Text("(choose)").tag("")
+                    for f in columns.fields {
+                        Text(f).tag(f)
+                    }
+                }
+            }
+            GridRow {
+                Text("Latitude")
+                Picker(selection: latField, style: .menu) {
+                    Text("(choose)").tag("")
+                    for f in columns.fields {
+                        Text(f).tag(f)
+                    }
+                }
+            }
+            GridRow {
+                Text("Put them in")
+                Picker(selection: target, style: .menu) {
+                    Text("A new layer").tag(0)
+                    for id in pointLayers {
+                        Text(nameOf(id)).tag(id)
+                    }
+                }
+            }
+            if target == 0 {
+                GridRow {
+                    Text("Layer name")
+                    TextField("Layer name", text: layerName)
+                }
+            }
+        }
+        Text("Longitudes and latitudes in degrees (WGS 84).").font(size: 11).color(.secondary)
+        if problem != "" {
+            Text(problem).font(size: 12).color(.red)
+        }
+        HStack {
+            Spacer()
+            Button("Cancel") { dismiss() }
+            Button("Import") { importPoints() }
+                .disabled(lonField == "" || latField == "")
+        }
+    }
+    .frame(width: 380)
+    .onAppear {
+        nameField = columns.name
+        lonField = columns.lon
+        latField = columns.lat
+        layerName = path.fileName.replace(".csv", with: "").replace(".tsv", with: "").replace(".txt", with: "")
+    }
+
+    fn isPointLayer(_ id: Int) -> Bool {
+        if let i = ws.indexOf(id) {
+            let l = ws.map.layers[i]
+            return l.kind == .vector && l.geomKind == .point
+        }
+        false
+    }
+
+    fn nameOf(_ id: Int) -> String {
+        if let i = ws.indexOf(id) { ws.map.layers[i].name } else { "" }
+    }
+
+    fn importPoints() {
+        let name = if layerName.trim() == "" { "Points" } else { layerName.trim() }
+        match core.csvLayer(text, name: name, nameField: nameField, lon: lonField, lat: latField) {
+            .failure(e) -> { problem = "Couldn't import it: {e.message}" }
+            .ok(r) -> {
+                let (csv, skipped) = r
+                let note = if skipped > 0 { " ({skipped} rows without coordinates left out)" } else { "" }
+                if target == 0 {
+                    let id = ws.addLayer(csv)
+                    ws.zoomTo(id)
+                    onDone("{csv.geoms.count} points in “{name}”{note}")
+                    dismiss()
+                } else if let i = ws.indexOf(target) {
+                    match core.appendPoints(ws.map.layers[i], csv: csv, nameField: nameField) {
+                        .failure(e) -> { problem = e.message }
+                        .ok(a) -> {
+                            let (out, added) = a
+                            ws.map.layers[i] = out
+                            ws.map.refresh(i)
+                            ws.dirty = true
+                            ws.zoomTo(target)
+                            onDone("{added} points added to “{out.name}”{note}")
+                            dismiss()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,458 @@
+// SimpleMap core: the workspace. A cartography Map, plus what the layers
+// pane needs beside it: each layer's group, whether the user shows it, the
+// file it came from, and the groups (folders) with their open/shown state.
+//
+// The map's layers are bottom-first; the pane lists them top-first. A
+// group's layers are always next to each other in the map, so a group is
+// one block of the drawing order and can be moved as one.
+// The basemap, if any, is the bottom layer and isn't in the tree.
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+
+/// What the pane knows about one layer of the map (same place in `infos`
+/// as the layer in `map.layers`).
+public struct LayerInfo {
+    id: Int = 0
+    /// The group it's in, "" for none.
+    group: String = ""
+    /// The user's own checkbox (a hidden group hides it too).
+    shown: Bool = true
+    /// The file it was read from, "" if it was made here.
+    path: String = ""
+    /// The basemap tile layer at the bottom.
+    basemap: Bool = false
+}
+
+/// A folder of layers.
+public struct Group {
+    name: String = ""
+    open: Bool = true
+    shown: Bool = true
+}
+
+/// A row of the layers pane, top first.
+public enum Node {
+    group(name: String)
+    layer(id: Int)
+}
+
+/// The basemap choices: "None", then cartography's keyless sources.
+public fn basemapNames() -> [String] {
+    var names = ["None"]
+    for s in cartography.tileSources() {
+        // CARTO's basemaps now need an API key.
+        if !s.name.hasPrefix("CARTO") {
+            names.append(s.name)
+        }
+    }
+    names
+}
+
+public struct Workspace {
+    map: cartography.Map = cartography.Map()
+    infos: [LayerInfo] = []
+    groups: [Group] = []
+    nextId: Int = 1
+    /// The basemap's name in `basemapNames()`.
+    basemap: String = "None"
+    /// The project file, "" until saved.
+    path: String = ""
+    /// Changed since it was opened or saved.
+    dirty: Bool = false
+
+    // ----- finding -----
+
+    /// The place in `map.layers` of the layer with this id, or nil.
+    fn indexOf(_ id: Int) -> Int? {
+        infos.firstIndex(where: { f in f.id == id })
+    }
+
+    fn groupIndex(_ name: String) -> Int? {
+        groups.firstIndex(where: { g in g.name == name })
+    }
+
+    /// The layer ids top-first, without the basemap.
+    fn idsTopFirst() -> [Int] {
+        var out: [Int] = []
+        var i = infos.count - 1
+        while i >= 0 {
+            if !infos[i].basemap {
+                out.append(infos[i].id)
+            }
+            i -= 1
+        }
+        out
+    }
+
+    /// The ids of a group's layers, top-first.
+    fn members(_ group: String) -> [Int] {
+        idsTopFirst().filter { id in groupOf(id) == group }
+    }
+
+    fn groupOf(_ id: Int) -> String {
+        if let i = indexOf(id) { infos[i].group } else { "" }
+    }
+
+    /// The rows of the layers pane, top-first: each group's header where
+    /// its block is (an empty group at the top), and its layers under it
+    /// while it's open.
+    fn nodes() -> [Node] {
+        var out: [Node] = []
+        var seen: Set<String> = []
+        for g in groups {
+            if members(g.name).isEmpty {
+                out.append(Node.group(name: g.name))
+                seen.insert(g.name)
+            }
+        }
+        for id in idsTopFirst() {
+            let g = groupOf(id)
+            if g == "" {
+                out.append(Node.layer(id: id))
+                continue
+            }
+            if !seen.contains(g) {
+                seen.insert(g)
+                out.append(Node.group(name: g))
+            }
+            if let gi = groupIndex(g) {
+                if groups[gi].open {
+                    out.append(Node.layer(id: id))
+                }
+            }
+        }
+        out
+    }
+
+    // ----- adding and removing -----
+
+    /// Adds a layer on top (of its group's block if `group` is given) and
+    /// gives its id.
+    fn addLayer(_ layer: cartography.Layer, path: String = "", group: String = "") -> Int {
+        let id = nextId
+        nextId += 1
+        map.add(layer)
+        infos.append(LayerInfo(id: id, group: group, path: path))
+        if group != "" {
+            if groupIndex(group) == nil {
+                groups.append(Group(name: group))
+            }
+            // Next to the group's other layers.
+            var order = idsTopFirst().filter { x in x != id }
+            let others = members(group).filter { x in x != id }
+            if let first = others.first {
+                if let at = order.index(of: first) {
+                    order.insert(id, at: at)
+                }
+            } else {
+                order.insert(id, at: 0)
+            }
+            applyOrder(order)
+        }
+        applyVisibility()
+        dirty = true
+        id
+    }
+
+    fn removeLayer(_ id: Int) {
+        if let i = indexOf(id) {
+            map.remove(at: i)
+            infos.remove(at: i)
+            dirty = true
+        }
+    }
+
+    /// Sets the basemap by its name in `basemapNames()` ("None": none).
+    fn setBasemap(_ name: String) {
+        if infos.count > 0 && infos[0].basemap {
+            map.remove(at: 0)
+            infos.remove(at: 0)
+        }
+        basemap = "None"
+        if let s = cartography.tileSource(named: name) {
+            map.insert(cartography.tileLayer(s), at: 0)
+            infos.insert(LayerInfo(id: nextId, basemap: true), at: 0)
+            nextId += 1
+            basemap = s.name
+        }
+        dirty = true
+    }
+
+    // ----- order -----
+
+    /// Puts the layers in this order (ids top-first; the basemap stays at
+    /// the bottom). Ids left out keep their place below the ones given.
+    fn applyOrder(_ topFirst: [Int]) {
+        var ids = topFirst
+        for id in idsTopFirst() {
+            if !ids.contains(id) {
+                ids.append(id)
+            }
+        }
+        var layers: [cartography.Layer] = []
+        var newInfos: [LayerInfo] = []
+        if infos.count > 0 && infos[0].basemap {
+            layers.append(map.layers[0])
+            newInfos.append(infos[0])
+        }
+        var k = ids.count - 1
+        while k >= 0 {
+            if let i = indexOf(ids[k]) {
+                layers.append(map.layers[i])
+                newInfos.append(infos[i])
+            }
+            k -= 1
+        }
+        map.layers = layers
+        infos = newInfos
+        map.version += 1
+        dirty = true
+    }
+
+    /// Moves a layer to just above `target` (another layer), into the
+    /// target's group.
+    fn moveLayer(_ id: Int, above: Int) {
+        let target = above
+        if id == target {
+            return
+        }
+        if let i = indexOf(id) {
+            infos[i].group = groupOf(target)
+        }
+        var order = idsTopFirst().filter { x in x != id }
+        let at = order.index(of: target) ?? 0
+        order.insert(id, at: at)
+        applyOrder(order)
+        applyVisibility()
+    }
+
+    /// Moves a layer to the bottom of the list (out of any group).
+    fn moveLayerToBottom(_ id: Int) {
+        if let i = indexOf(id) {
+            infos[i].group = ""
+        }
+        var order = idsTopFirst().filter { x in x != id }
+        order.append(id)
+        applyOrder(order)
+        applyVisibility()
+    }
+
+    /// One step up or down the pane (`by` -1: up), staying in its group.
+    fn stepLayer(_ id: Int, by: Int) {
+        var order = idsTopFirst()
+        if let at = order.index(of: id) {
+            let to = at + by
+            if to < 0 || to >= order.count || groupOf(order[to]) != groupOf(id) {
+                return
+            }
+            order.remove(at: at)
+            order.insert(id, at: to)
+            applyOrder(order)
+        }
+    }
+
+    /// Puts a layer in a group ("" for none), at the top of the group's
+    /// block (or of the list, for a group with no layers yet).
+    fn setGroup(_ id: Int, _ group: String) {
+        if let i = indexOf(id) {
+            infos[i].group = group
+        }
+        var order = idsTopFirst().filter { x in x != id }
+        let others = if group == "" { emptyIds() } else { members(group).filter { x in x != id } }
+        if let first = others.first {
+            order.insert(id, at: order.index(of: first) ?? 0)
+        } else {
+            order.insert(id, at: 0)
+        }
+        applyOrder(order)
+        applyVisibility()
+    }
+
+    /// Moves a whole group's block above a layer, or above the block of
+    /// the group that layer is in.
+    fn moveGroupAboveLayer(_ name: String, _ aboveLayer: Int) {
+        let target = aboveLayer
+        let mine = members(name)
+        if mine.contains(target) || mine.isEmpty {
+            return
+        }
+        let targetGroup = groupOf(target)
+        let anchor = if targetGroup == "" { target } else { members(targetGroup).first ?? target }
+        var order = idsTopFirst().filter { x in !mine.contains(x) }
+        let at = order.index(of: anchor) ?? 0
+        for (k, id) in mine.enumerated() {
+            order.insert(id, at: at + k)
+        }
+        applyOrder(order)
+    }
+
+    /// Moves a group's block above another group's block.
+    fn moveGroupAboveGroup(_ name: String, _ aboveGroup: String) {
+        let other = aboveGroup
+        if name == other {
+            return
+        }
+        if let first = members(other).first {
+            moveGroupAboveLayer(name, first)
+        } else {
+            // An empty group: put this one at the top.
+            let mine = members(name)
+            var order = idsTopFirst().filter { x in !mine.contains(x) }
+            for (k, id) in mine.enumerated() {
+                order.insert(id, at: k)
+            }
+            applyOrder(order)
+        }
+    }
+
+    // ----- groups -----
+
+    /// A new empty group with an unused name like "Group 2"; gives its name.
+    fn newGroup(_ wanted: String = "Group") -> String {
+        var name = wanted
+        var n = 2
+        while groupIndex(name) != nil {
+            name = "{wanted} {n}"
+            n += 1
+        }
+        groups.insert(Group(name: name), at: 0)
+        dirty = true
+        name
+    }
+
+    fn renameGroup(_ old: String, to: String) {
+        let name = to.trim()
+        if name == "" || name == old || groupIndex(name) != nil {
+            return
+        }
+        if let gi = groupIndex(old) {
+            groups[gi].name = name
+        }
+        for i in 0..infos.count {
+            if infos[i].group == old {
+                infos[i].group = name
+            }
+        }
+        dirty = true
+    }
+
+    /// Removes a group; its layers stay, out of any group (or go with it,
+    /// with `withLayers`).
+    fn removeGroup(_ name: String, withLayers: Bool = false) {
+        for id in members(name) {
+            if withLayers {
+                removeLayer(id)
+            } else if let i = indexOf(id) {
+                infos[i].group = ""
+            }
+        }
+        if let gi = groupIndex(name) {
+            groups.remove(at: gi)
+        }
+        applyVisibility()
+        dirty = true
+    }
+
+    // ----- showing -----
+
+    fn groupShown(_ name: String) -> Bool {
+        if name == "" {
+            return true
+        }
+        if let gi = groupIndex(name) { groups[gi].shown } else { true }
+    }
+
+    /// Sets each layer's `visible` from its checkbox and its group's.
+    fn applyVisibility() {
+        for i in 0..infos.count {
+            map.layers[i].visible = infos[i].shown && groupShown(infos[i].group)
+        }
+        map.version += 1
+    }
+
+    fn setShown(_ id: Int, _ on: Bool) {
+        if let i = indexOf(id) {
+            infos[i].shown = on
+            applyVisibility()
+            dirty = true
+        }
+    }
+
+    fn setGroupShown(_ name: String, _ on: Bool) {
+        if let gi = groupIndex(name) {
+            groups[gi].shown = on
+            applyVisibility()
+            dirty = true
+        }
+    }
+
+    fn setGroupOpen(_ name: String, _ on: Bool) {
+        if let gi = groupIndex(name) {
+            groups[gi].open = on
+        }
+    }
+
+    /// Fits the map to a layer (rasters and vectors; tiles have no extent).
+    fn zoomTo(_ id: Int) {
+        if let i = indexOf(id) {
+            map.fitLayer(i)
+        }
+    }
+
+    /// Fits the map to the layers in the pane (or the whole world when
+    /// there are none with features).
+    fn zoomToAll() {
+        var b = cartography.Box()
+        for i in 0..infos.count {
+            if !infos[i].basemap {
+                b.include(map.layerExtent(i))
+            }
+        }
+        if b.empty {
+            map.fit(worldBox(map))
+        } else {
+            map.fit(b)
+        }
+    }
+}
+
+/// The world, in the map's system.
+public fn worldBox(_ m: cartography.Map) -> cartography.Box {
+    let (x1, y1) = m.fromLonLat(-180.0, -70.0)
+    let (x2, y2) = m.fromLonLat(180.0, 80.0)
+    cartography.Box(minX: min(x1, x2), minY: min(y1, y2), maxX: max(x1, x2), maxY: max(y1, y2), empty: false)
+}
+
+/// A new workspace: the basemap and the world in view.
+public fn startWorkspace(basemap: String = "OpenStreetMap") -> Workspace {
+    var ws = Workspace()
+    ws.setBasemap(basemap)
+    // Fitted when the map first gets its size.
+    ws.map.vp.content = cartography.toViewportBox(worldBox(ws.map))
+    ws.dirty = false
+    ws
+}
+
+/// `ws` sized like the map it replaces on screen (a new workspace's map
+/// has no size yet, and the view doesn't size it again): its own view if
+/// it has one, or everything in it fitted.
+public fn sizedLike(_ ws: Workspace, _ old: Workspace) -> Workspace {
+    var n = ws
+    let cx = n.map.vp.centerX
+    let cy = n.map.vp.centerY
+    let scale = n.map.vp.scale
+    let hadView = n.map.vp.sized || scale > 0.0 && n.path != ""
+    n.map.vp.resize(old.map.vp.width, old.map.vp.height)
+    if hadView && scale > 0.0 {
+        n.map.vp.centerX = cx
+        n.map.vp.centerY = cy
+        n.map.vp.scale = scale
+    }
+    n
+}
+
+fn emptyIds() -> [Int] {
+    []
+}

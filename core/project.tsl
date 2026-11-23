@@ -1,0 +1,166 @@
+// SimpleMap core: the project file (.smap), JSON. It keeps the basemap,
+// the groups, the view, and each layer's style with where it came from:
+// the file it was read from, or (for layers made in the app, or changed
+// since they were read) its features as GeoJSON inside the project.
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+
+public struct SavedLayer {
+    name: String = ""
+    group: String = ""
+    shown: Bool = true
+    opacity: Float = 1.0
+    /// The file it's read from again ("" when `geojson` holds it).
+    path: String = ""
+    /// Its features, for a layer with no file (or changed since).
+    geojson: String = ""
+    /// Its place among the layers its file gives.
+    part: Int = 0
+    style: cartography.Style = cartography.Style()
+    labels: cartography.LabelStyle = cartography.LabelStyle()
+    rasterStyle: cartography.RasterStyle = cartography.RasterStyle()
+    minScale: Float = 0.0
+    maxScale: Float = 0.0
+}
+
+public struct SavedProject {
+    program: String = "SimpleMap"
+    format: Int = 1
+    basemap: String = "None"
+    groups: [Group] = []
+    /// Bottom-first, as the map draws them; the basemap isn't one.
+    layers: [SavedLayer] = []
+    centerX: Float = 0.0
+    centerY: Float = 0.0
+    scale: Float = 0.0
+}
+
+/// The project's text.
+public fn projectJson(_ ws: Workspace) -> String {
+    var p = SavedProject(basemap: ws.basemap, groups: ws.groups,
+                         centerX: ws.map.vp.centerX, centerY: ws.map.vp.centerY, scale: ws.map.vp.scale)
+    for (i, info) in ws.infos.enumerated() {
+        if info.basemap {
+            continue
+        }
+        let l = ws.map.layers[i]
+        var s = SavedLayer(name: l.name, group: info.group, shown: info.shown, opacity: l.opacity,
+                           style: l.style, labels: l.labels, rasterStyle: l.rasterStyle,
+                           minScale: l.minScale, maxScale: l.maxScale)
+        if info.path != "" && !l.modified && fileExists(info.path) {
+            s.path = info.path
+            s.part = partOf(info.path, l.name)
+        } else if l.kind == .vector {
+            s.geojson = cartography.geoJSON(l)
+        } else {
+            // A raster or tiles with no file: can't be kept.
+            continue
+        }
+        p.layers.append(s)
+    }
+    toJson(p, pretty: true)
+}
+
+// Which of a file's layers is called `name` (0 if none).
+fn partOf(_ path: String, _ name: String) -> Int {
+    if let layers = cartography.readLayers(path).value() {
+        return layers.firstIndex(where: { l in l.name == name }) ?? 0
+    }
+    0
+}
+
+/// Writes the project to `path`.
+public fn saveProject(_ ws: Workspace, _ path: String) -> Error? {
+    writeText(path: path, text: projectJson(ws))
+}
+
+/// A workspace from a project's text, and a line for each layer that
+/// couldn't be brought back.
+public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Workspace, [String])> {
+    let r: Result<SavedProject> = decodeJson(text)
+    let p = try r
+    if p.program != "SimpleMap" {
+        return Result.failure(error: Error("it isn't a SimpleMap project"))
+    }
+    var ws = Workspace()
+    ws.setBasemap(p.basemap)
+    ws.groups = p.groups
+    var problems: [String] = []
+    for s in p.layers {
+        var layer = cartography.Layer()
+        var from = ""
+        if s.path != "" {
+            match cartography.readLayers(s.path) {
+                .ok(layers) -> {
+                    if layers.isEmpty {
+                        problems.append("{s.name}: {s.path} has no layers")
+                        continue
+                    }
+                    layer = layers[s.part.clamped(min: 0, max: layers.count - 1)]
+                    from = s.path
+                }
+                .failure(e) -> {
+                    problems.append("{s.name}: {e.message}")
+                    continue
+                }
+            }
+        } else {
+            match cartography.readGeoJSON(s.geojson, name: s.name) {
+                .ok(layers) -> {
+                    if layers.isEmpty {
+                        problems.append("{s.name}: no features")
+                        continue
+                    }
+                    layer = layers[0]
+                }
+                .failure(e) -> {
+                    problems.append("{s.name}: {e.message}")
+                    continue
+                }
+            }
+        }
+        layer.name = s.name
+        layer.opacity = s.opacity
+        layer.style = s.style
+        layer.labels = s.labels
+        if layer.kind == .raster {
+            layer.rasterStyle = s.rasterStyle
+        }
+        layer.minScale = s.minScale
+        layer.maxScale = s.maxScale
+        layer.modified = false
+        let id = ws.addLayer(layer, path: from)
+        if let i = ws.indexOf(id) {
+            ws.infos[i].group = s.group
+            ws.infos[i].shown = s.shown
+        }
+    }
+    // Groups named by layers but missing from the list.
+    for f in ws.infos {
+        if f.group != "" && ws.groupIndex(f.group) == nil {
+            ws.groups.append(Group(name: f.group))
+        }
+    }
+    ws.applyVisibility()
+    if p.scale > 0.0 {
+        ws.map.vp.centerX = p.centerX
+        ws.map.vp.centerY = p.centerY
+        ws.map.vp.scale = p.scale
+    }
+    ws.path = path
+    ws.dirty = false
+    Result.ok(value: (ws, problems))
+}
+
+/// Opens a project file.
+public fn openProject(_ path: String) -> Result<(Workspace, [String])> {
+    let text = try readText(path)
+    workspaceFromJson(text, path: path)
+}
+
+/// The files SimpleMap opens as layers.
+public fn layerFileTypes() -> [String] {
+    ["geojson", "json", "shp", "gpkg", "kml", "gpx", "csv", "tsv", "wkt", "tif", "tiff", "asc", "hgt"]
+}

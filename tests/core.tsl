@@ -1,0 +1,212 @@
+// Tests of SimpleMap's core: layer order and groups, the basemap, CSV
+// import (new layer and added to a layer), place search answers and the
+// project file.
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+import "../core"
+
+fn pointsLayer(_ name: String) -> cartography.Layer {
+    var l = cartography.Layer(name: name, geomKind: .point)
+    l.geoms = [cartography.pointGeometry(121.0, 14.6)]
+    l.columns = [cartography.textColumn(name: "name", values: ["A"])]
+    l
+}
+
+fn names(_ ws: core.Workspace) -> [String] {
+    ws.idsTopFirst().map { id in ws.map.layers[ws.indexOf(id) ?? 0].name }
+}
+
+fn rows(_ ws: core.Workspace) -> [String] {
+    ws.nodes().map { n in
+        match n {
+            .group(g) -> "[{g}]"
+            .layer(id) -> ws.map.layers[ws.indexOf(id) ?? 0].name
+        }
+    }
+}
+
+let csvText = "Name,Lon,Lat,pop\nManila,120.98,14.60,1800000\nBaguio,120.59,16.41,366000\nNowhere,abc,,0\n"
+
+test "the basemap stays at the bottom, out of the tree" {
+    var ws = core.startWorkspace()
+    expect(ws.basemap == "OpenStreetMap")
+    expect(ws.map.layers.count == 1)
+    let a = ws.addLayer(pointsLayer("A"))
+    expect(ws.infos[0].basemap)
+    expect(ws.idsTopFirst() == [a])
+    ws.setBasemap("OpenTopoMap")
+    expect(ws.map.layers[0].name == "OpenTopoMap")
+    expect(ws.map.layers.count == 2)
+    ws.setBasemap("None")
+    expect(ws.map.layers.count == 1)
+    expect(ws.basemap == "None")
+}
+
+test "new layers go on top; moving and stepping" {
+    var ws = core.startWorkspace(basemap: "None")
+    let a = ws.addLayer(pointsLayer("A"))
+    let b = ws.addLayer(pointsLayer("B"))
+    let c = ws.addLayer(pointsLayer("C"))
+    expect(names(ws) == ["C", "B", "A"])
+    ws.moveLayer(a, above: c)
+    expect(names(ws) == ["A", "C", "B"])
+    ws.stepLayer(b, by: -1)
+    expect(names(ws) == ["A", "B", "C"])
+    ws.moveLayerToBottom(a)
+    expect(names(ws) == ["B", "C", "A"])
+    expect(ws.map.layers[ws.map.layers.count - 1].name == "B")
+    ws.removeLayer(c)
+    expect(names(ws) == ["B", "A"])
+}
+
+test "groups keep their layers together and hide them" {
+    var ws = core.startWorkspace(basemap: "None")
+    let a = ws.addLayer(pointsLayer("A"))
+    let b = ws.addLayer(pointsLayer("B"))
+    let c = ws.addLayer(pointsLayer("C"))
+    let g = ws.newGroup()
+    expect(g == "Group")
+    expect(rows(ws) == ["[Group]", "C", "B", "A"])
+    ws.setGroup(a, g)
+    expect(rows(ws) == ["[Group]", "A", "C", "B"])
+    ws.setGroup(b, g)
+    expect(rows(ws) == ["[Group]", "B", "A", "C"])
+    expect(ws.members(g) == [b, a])
+    // Moving C above A puts it in the group.
+    ws.moveLayer(c, above: a)
+    expect(ws.groupOf(c) == g)
+    expect(rows(ws) == ["[Group]", "B", "C", "A"])
+    ws.setGroupShown(g, false)
+    expect(!ws.map.layers[0].visible && !ws.map.layers[1].visible)
+    ws.setGroupShown(g, true)
+    ws.setShown(b, false)
+    expect(!ws.map.layers[ws.indexOf(b) ?? 0].visible)
+    ws.setGroupOpen(g, false)
+    expect(rows(ws) == ["[Group]"])
+    ws.setGroupOpen(g, true)
+    ws.renameGroup(g, to: "Places")
+    expect(ws.groupOf(a) == "Places")
+    expect(ws.newGroup() == "Group")
+    ws.removeGroup("Places")
+    expect(ws.groupOf(a) == "")
+    expect(ws.groups.count == 1)
+}
+
+test "a group moves as one block" {
+    var ws = core.startWorkspace(basemap: "None")
+    let a = ws.addLayer(pointsLayer("A"))
+    let b = ws.addLayer(pointsLayer("B"), group: "G")
+    let c = ws.addLayer(pointsLayer("C"), group: "G")
+    let d = ws.addLayer(pointsLayer("D"))
+    expect(rows(ws) == ["D", "[G]", "C", "B", "A"])
+    ws.moveGroupAboveLayer("G", d)
+    expect(rows(ws) == ["[G]", "C", "B", "D", "A"])
+    ws.moveLayer(d, above: c)
+    expect(rows(ws) == ["[G]", "D", "C", "B", "A"])
+    ws.setGroup(d, "")
+    expect(rows(ws) == ["D", "[G]", "C", "B", "A"])
+    expect(a > 0 && b > 0)
+}
+
+test "CSV columns are guessed" {
+    let cols = core.csvColumns(csvText).value() ?? core.CsvColumns()
+    expect(cols.fields == ["Name", "Lon", "Lat", "pop"])
+    expect(cols.name == "Name")
+    expect(cols.lon == "Lon")
+    expect(cols.lat == "Lat")
+    let other = core.csvColumns("station_name;longitude;latitude\nX;1;2\n").value() ?? core.CsvColumns()
+    expect(other.name == "station_name")
+    expect(other.lon == "longitude" && other.lat == "latitude")
+}
+
+test "a CSV becomes a point layer, skipping rows without numbers" {
+    match core.csvLayer(csvText, name: "Cities", nameField: "Name", lon: "Lon", lat: "Lat") {
+        .ok(r) -> {
+            let (layer, skipped) = r
+            expect(skipped == 1)
+            expect(layer.geoms.count == 2)
+            expect(layer.labels.enabled && layer.labels.field == "Name")
+            expect(layer.columns[layer.columnIndex("Name") ?? 0].display(1) == "Baguio")
+            expect(abs(layer.geoms[0].parts[0][0] - 120.98) < 0.000001)
+        }
+        .failure(e) -> expect(e.message == "")
+    }
+    let missing = core.csvLayer(csvText, name: "x", nameField: "", lon: "", lat: "Lat")
+    expect(missing.error() != nil)
+}
+
+test "CSV points are added to an existing layer" {
+    var target = pointsLayer("Towns")
+    target.columns.append(cartography.numberColumn(name: "POP", values: [5], whole: true))
+    let csv = (core.csvLayer(csvText, name: "c", nameField: "Name", lon: "Lon", lat: "Lat").value() ?? (cartography.Layer(), 0)).0
+    match core.appendPoints(target, csv: csv, nameField: "Name") {
+        .ok(r) -> {
+            let (out, added) = r
+            expect(added == 2)
+            expect(out.geoms.count == 3)
+            // "name" took the Name column, "POP" the pop column.
+            expect(out.columns[0].display(2) == "Baguio")
+            expect(out.columns[1].number(1) == 1800000.0)
+            expect(out.modified)
+        }
+        .failure(e) -> expect(e.message == "")
+    }
+    var lines = cartography.Layer(name: "Roads", geomKind: .line)
+    expect(core.appendPoints(lines, csv: csv, nameField: "Name").error() != nil)
+}
+
+test "points added to a layer in another system are reprojected" {
+    var target = cartography.Layer(name: "UTM", crs: cartography.webMercator(), geomKind: .point)
+    let csv = (core.csvLayer(csvText, name: "c", nameField: "Name", lon: "Lon", lat: "Lat").value() ?? (cartography.Layer(), 0)).0
+    let out = (core.appendPoints(target, csv: csv, nameField: "Name").value() ?? (cartography.Layer(), 0)).0
+    // Manila in Web Mercator.
+    expect(abs(out.geoms[0].parts[0][0] - 13467432.0) < 1.0)
+    expect(out.columns.count == 1 && out.columns[0].name == "Name")
+}
+
+test "Nominatim's answers are read" {
+    let json = "[\{\"place_id\":1,\"lat\":\"14.5906\",\"lon\":\"120.9799\",\"display_name\":\"Manila, Philippines\",\"boundingbox\":[\"14.53\",\"14.64\",\"120.94\",\"121.03\"],\"importance\":0.8},\{\"lat\":\"x\",\"lon\":\"1\",\"display_name\":\"bad\"}]"
+    let places = core.parsePlaces(json)
+    expect(places.count == 1)
+    expect(places[0].name == "Manila, Philippines")
+    expect(places[0].hasBox && places[0].north == 14.64)
+    expect(core.parsePlaces("not json").isEmpty)
+    expect(core.searchUrl("San Jose del Monte").contains("q=San%20Jose%20del%20Monte"))
+    let marker = core.placeLayer(places[0])
+    expect(marker.columns[0].display(0) == "Manila")
+}
+
+test "a project saves and opens again" {
+    var ws = core.startWorkspace(basemap: "OpenTopoMap")
+    let csv = (core.csvLayer(csvText, name: "Cities", nameField: "Name", lon: "Lon", lat: "Lat").value() ?? (cartography.Layer(), 0)).0
+    let a = ws.addLayer(csv, group: "Data")
+    var other = pointsLayer("Mine")
+    other.opacity = 0.5
+    other.style.symbol.size = 14
+    let b = ws.addLayer(other)
+    ws.setShown(b, false)
+    ws.map.vp.centerX = 123.0
+    ws.map.vp.scale = 0.01
+    let text = core.projectJson(ws)
+    match core.workspaceFromJson(text, path: "/tmp/x.smap") {
+        .ok(r) -> {
+            let (back, problems) = r
+            expect(problems.isEmpty)
+            expect(back.basemap == "OpenTopoMap")
+            expect(rows(back) == ["Mine", "[Data]", "Cities"])
+            let mine = back.map.layers[back.map.layers.count - 1]
+            expect(mine.opacity == 0.5 && mine.style.symbol.size == 14.0)
+            expect(!mine.visible)
+            let cities = back.map.layers[1]
+            expect(cities.geoms.count == 2)
+            expect(cities.labels.field == "Name")
+            expect(back.map.vp.centerX == 123.0)
+            expect(!back.dirty && back.path == "/tmp/x.smap")
+        }
+        .failure(e) -> expect(e.message == "")
+    }
+    expect(a > 0)
+    expect(core.workspaceFromJson("\{\"program\":\"Other\"}").error() != nil)
+}

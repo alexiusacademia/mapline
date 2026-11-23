@@ -1,0 +1,38 @@
+# SimpleMap
+
+A simple map viewer for macOS, written in [Tessel](https://tessel.syncster.dev)
+on the [cartography](https://cartography-package.syncster.dev) package.
+
+- **Layers pane (left):** basemap picker (OpenStreetMap, OpenTopoMap, Esri,
+  USGS, or none); layers top-first, each with show/hide, a swatch, a style
+  button and a right-click menu (zoom to, style, rename, move up/down, move
+  to group, remove); groups (folders) that fold, hide and move as one;
+  drag rows to reorder (a layer dropped on a group goes into it, below the
+  last row goes to the bottom); the clicked feature's attributes below.
+- **Map (right):** pan, zoom, fit, scale bar, optional legend and north
+  arrow; a place search (OpenStreetMap Nominatim) above it.
+- **Files:** GeoJSON, Shapefile, GeoPackage, KML, GPX, WKT, GeoTIFF, ASCII
+  grid, SRTM — from Add Layers…, or dropped on the window.
+- **CSV points:** Import CSV… reads a CSV of name, lon, lat (and any other
+  columns; the columns are guessed and can be changed) into **a new layer
+  or an existing point layer**.
+- **Styles:** one color, by value, or by range (natural breaks, equal
+  intervals, quantiles, pretty breaks) with color ramps; outline, width,
+  size, marker, opacity, labels. Rasters: gray, ramp or hillshade.
+- **Projects:** `.smap` (JSON). Layers from files are saved by path;
+  layers made in the app (CSV, search results) or changed are saved inside.
+- Export the map as a PNG.
+
+## Build and test
+
+```sh
+tessel build . -o build/simplemap   # Tessel 0.24.1 (tessel.toml pins it)
+tessel test tests                   # core: order, groups, CSV, search, projects
+tools/smoke.sh                      # the app driven headless (snapshots in build/smoke)
+```
+
+`core/` holds everything that isn't a view (workspace, CSV import, place
+search, project file, colors); the root files are the window
+(`main.tsl`, `panel.tsl`, `styling.tsl`, `csvsheet.tsl`). `samples/` has
+Natural Earth countries and rivers (public domain) and two CSVs of
+Philippine cities.

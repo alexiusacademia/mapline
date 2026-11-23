@@ -1,0 +1,164 @@
+// SimpleMap core: points from a CSV of names and coordinates (name, lon,
+// lat, and any other columns), either as a new layer or added to a point
+// layer already on the map.
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+
+/// The columns of a CSV, and the ones guessed for the name, longitude and
+/// latitude ("" when nothing fits).
+public struct CsvColumns {
+    fields: [String] = []
+    name: String = ""
+    lon: String = ""
+    lat: String = ""
+}
+
+/// Reads a CSV's columns and guesses which ones hold the name and the
+/// coordinates.
+public fn csvColumns(_ text: String) -> Result<CsvColumns> {
+    let info = cartography.inspectCSV(text)
+    let fields = info.fields
+    if fields.isEmpty {
+        return Result.failure(error: Error("there's nothing in it"))
+    }
+    var lon = pickField(fields, ["lon", "long", "lng", "longitude", "x", "easting"])
+    var lat = pickField(fields, ["lat", "latitude", "y", "northing"])
+    if lon == "" || lat == "" {
+        lon = info.xField
+        lat = info.yField
+    }
+    Result.ok(value: CsvColumns(
+        fields: fields,
+        name: pickField(fields, ["name", "title", "label", "place", "city", "town", "station", "site", "id"]),
+        lon: lon,
+        lat: lat))
+}
+
+// The first field whose name (in lower case, without spaces, _ or -) is
+// one of `wanted`, trying them in order; then the first that starts with
+// one of them.
+fn pickField(_ fields: [String], _ wanted: [String]) -> String {
+    let plain = fields.map { f in f.lowercase().replace(" ", with: "").replace("_", with: "").replace("-", with: "") }
+    for w in wanted {
+        if let i = plain.index(of: w) {
+            return fields[i]
+        }
+    }
+    for w in wanted {
+        if w.count < 3 {
+            continue
+        }
+        for (i, p) in plain.enumerated() {
+            if p.hasPrefix(w) {
+                return fields[i]
+            }
+        }
+    }
+    ""
+}
+
+/// The CSV as a point layer in longitude and latitude (WGS 84), named
+/// `name`, with a label from `nameField` if given. Rows whose coordinates
+/// aren't numbers are left out; their count is the second value.
+public fn csvLayer(_ text: String, name: String, nameField: String, lon: String, lat: String) -> Result<(cartography.Layer, Int)> {
+    if lon == "" || lat == "" {
+        return Result.failure(error: Error("choose the columns of the longitude and the latitude"))
+    }
+    var layer = try cartography.readCSV(text, name: name, x: lon, y: lat, crs: cartography.lonLat())
+    var bad: [Int] = []
+    for (i, g) in layer.geoms.enumerated() {
+        if !hasPoint(g) {
+            bad.append(i)
+        }
+    }
+    if bad.count > 0 {
+        layer.removeFeatures(bad)
+    }
+    if layer.geoms.isEmpty {
+        return Result.failure(error: Error("no row has numbers in \"{lon}\" and \"{lat}\""))
+    }
+    layer.geomKind = .point
+    layer.style.symbol = cartography.Symbol(fill: cartography.rgb(220, 60, 50), stroke: cartography.rgb(255, 255, 255), strokeWidth: 1.0, size: 9)
+    if nameField != "" {
+        layer.labels = cartography.LabelStyle(enabled: true, field: nameField, size: 11)
+    }
+    layer.modified = false
+    Result.ok(value: (layer, bad.count))
+}
+
+fn hasPoint(_ g: cartography.Geometry) -> Bool {
+    !g.isEmpty() && g.parts.count > 0 && g.parts[0].count >= 2 && g.parts[0][0].isFinite && g.parts[0][1].isFinite
+}
+
+/// Adds the CSV's points to `target` (a point layer), reprojected into its
+/// system. Each of the target's columns takes the CSV column of the same
+/// name (whatever its capitals); the target's "name" column (or its first
+/// text column) takes `nameField` if no column of the CSV has its name.
+/// Gives how many points were added.
+public fn appendPoints(_ target: cartography.Layer, csv: cartography.Layer, nameField: String) -> Result<(cartography.Layer, Int)> {
+    if target.kind != .vector || target.geomKind != .point {
+        return Result.failure(error: Error("points can only be added to a layer of points"))
+    }
+    var out = target
+    let csvNames = csv.fieldNames().map { f in f.lowercase() }
+    let nameColumn = csv.columnIndex(nameField)
+    // Where each target column takes its values from in the CSV.
+    var sources: [Int] = []
+    var nameTaken = false
+    for c in out.columns {
+        let at = csvNames.index(of: c.name.lowercase()) ?? -1
+        sources.append(at)
+        if at >= 0 && csv.columns[at].name == nameField {
+            nameTaken = true
+        }
+    }
+    if !nameTaken {
+        if let n = nameColumn {
+            var into = out.columnIndex("name") ?? out.columnIndex("NAME") ?? out.columnIndex("Name") ?? -1
+            if into < 0 {
+                into = out.columns.firstIndex(where: { c in c.kind == .text }) ?? -1
+            }
+            if into < 0 {
+                out.addColumn(name: nameField, kind: .text)
+                sources.append(n)
+            } else {
+                sources[into] = n
+            }
+        }
+    }
+    var added = 0
+    for row in 0..csv.geoms.count {
+        let g = csv.geoms[row]
+        if !hasPoint(g) {
+            continue
+        }
+        var values: [cartography.Value] = []
+        for (k, at) in sources.enumerated() {
+            if at < 0 {
+                values.append(cartography.Value.null)
+            } else {
+                values.append(fitValue(csv.columns[at].value(row), out.columns[k].kind))
+            }
+        }
+        out.addFeature(cartography.reprojected(g, from: csv.crs, to: out.crs), values: values)
+        added += 1
+    }
+    Result.ok(value: (out, added))
+}
+
+// A value of the kind a column holds (numbers read from text, text from
+// numbers).
+fn fitValue(_ v: cartography.Value, _ kind: cartography.FieldKind) -> cartography.Value {
+    if v.isNull() {
+        return v
+    }
+    match kind {
+        .text -> cartography.Value.text(value: v.display())
+        _ -> {
+            let x = v.number()
+            if x.isFinite { cartography.Value.num(value: x) } else { cartography.Value.null }
+        }
+    }
+}

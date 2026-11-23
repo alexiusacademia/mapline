@@ -1,0 +1,51 @@
+#!/bin/sh
+# SimpleMap smoke test: builds the app and drives it headless through
+# adding files, importing CSVs (new layer and into a layer), groups,
+# dragging, saving, reopening, identify and styling. Prints FAIL lines
+# and exits 1 on a failure. Snapshots go to $OUT (default build/smoke).
+#
+# Author: Alexius Academia
+# Date: 2026-11-24
+set -e
+cd "$(dirname "$0")/.."
+TESSEL=${TESSEL:-$HOME/.tessel/versions/v0.24.1/tessel}
+OUT=${OUT:-$PWD/build/smoke}
+S=$PWD/samples
+mkdir -p "$OUT"
+rm -f "$OUT/t.smap"
+"$TESSEL" test tests
+"$TESSEL" build . -o build/simplemap >/dev/null
+fail=0
+check() { # check <log> <pattern> <what>
+    if grep -q -- "$2" "$1"; then echo "ok    $3"; else echo "FAIL  $3"; fail=1; fi
+}
+
+TESSEL_SCRIPT="size 1200 780; wait 1
+answer \"$S/countries.geojson|$S/rivers.geojson\"; click \"Add Layers…\"; wait 1
+answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"; wait 0.5
+answer \"$S/more-cities.csv\"; click \"Import CSV…\"; wait 0.5
+click \"A new layer\"; click \"ph-cities\"; click \"Import\"; wait 0.5
+menu \"Layer\" \"New Group\"
+dragto \"rivers\" \"Group\"
+dragto \"countries\" \"Group\"
+rightclick \"Group\"; click \"Rename…\"; key cmd+a; type Natural Earth; key enter
+answer \"$OUT/t.smap\"; menu \"File\" \"Save Project\"; wait 0.5
+snapshot $OUT/1-built.png
+tree" ./build/simplemap > "$OUT/1.log" 2>&1
+check "$OUT/1.log" 'Text "Natural Earth"' "group made and renamed"
+check "$OUT/1.log" 'MenuItem "Natural Earth" checked' "layers moved into the group"
+check "$OUT/1.log" 'Text "ph-cities"' "CSV imported as a layer"
+grep -q '"name": "Tacloban"\|Tacloban' "$OUT/t.smap" && echo "ok    CSV points added to the layer and saved" || { echo "FAIL  appended points in the project"; fail=1; }
+
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+open \"$OUT/t.smap\"; wait 3
+click 640 260; wait 0.3
+click 270 155; wait 0.5
+click \"One for all\"; click \"By value\"; wait 0.3
+snapshot $OUT/2-reopened.png
+tree" ./build/simplemap > "$OUT/2.log" 2>&1
+check "$OUT/2.log" 'Text "Natural Earth"' "project reopened with its group"
+check "$OUT/2.log" 'Text "Philippines"' "clicked feature listed"
+check "$OUT/2.log" 'Text "CONTINENT"' "style editor offers fields"
+
+[ $fail = 0 ] && echo "smoke: all passed" || { echo "smoke: failures"; exit 1; }

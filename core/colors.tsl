@@ -1,0 +1,22 @@
+// SimpleMap core: moving colors between cartography's Rgba and Tessel's
+// Color (what a ColorPicker edits).
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+
+public fn colorOf(_ c: cartography.Rgba) -> Color {
+    if c.a >= 1.0 { .rgb(c.r, c.g, c.b) } else { .rgba(c.r, c.g, c.b, c.a) }
+}
+
+/// The color as an Rgba; named colors (which a picker never gives) are
+/// gray.
+public fn rgbaOf(_ c: Color) -> cartography.Rgba {
+    match c {
+        .rgb(r, g, b) -> cartography.Rgba(r: r, g: g, b: b)
+        .rgba(r, g, b, a) -> cartography.Rgba(r: r, g: g, b: b, a: a)
+        .white -> cartography.Rgba(r: 255, g: 255, b: 255)
+        .black -> cartography.Rgba(r: 0, g: 0, b: 0)
+        _ -> cartography.Rgba(r: 128, g: 128, b: 128)
+    }
+}

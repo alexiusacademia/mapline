@@ -1,0 +1,272 @@
+// SimpleMap: the style popover of a layer. Vector layers: one symbol for
+// all, a class per value of a field, or classes by a number field's
+// ranges; fill, outline, width, size and marker; opacity; labels from a
+// field. Rasters: gray, a color ramp or hillshade, and opacity. Tile
+// layers: opacity. Every change shows on the map at once.
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+import "core"
+
+view StyleEditor(ws: bind core.Workspace, id: Int) {
+    state loaded = false
+    state renderer = cartography.RendererKind.single
+    state fill: Color = .rgb(86, 156, 214)
+    state stroke: Color = .rgb(35, 35, 35)
+    state width = 1.0
+    state size = 8.0
+    state marker = cartography.MarkerShape.circle
+    state opacity = 1.0
+    state field = ""
+    state ramp = "Viridis"
+    state mode = cartography.ClassMode.naturalBreaks
+    state classes = 5
+    state labelsOn = false
+    state labelField = ""
+    state labelSize = 11.0
+    state look = cartography.RasterLook.gray
+    state rasterRamp = "Terrain"
+
+    let i = ws.indexOf(id) ?? 0
+    let layer = ws.map.layers[i]
+    let fields = layer.fieldNames()
+    let numberFields = layer.columns.filter { c in c.isNumeric() }.map { c in c.name }
+
+    VStack(spacing: 10, alignment: .leading) {
+        Text(layer.name).font(size: 14, weight: .semibold)
+        Grid(alignment: .leading) {
+            if layer.kind == .vector {
+                GridRow {
+                    Text("Colors")
+                    Picker(selection: renderer, style: .menu, onChange: { apply() }) {
+                        Text("One for all").tag(cartography.RendererKind.single)
+                        Text("By value").tag(cartography.RendererKind.categorized)
+                        Text("By range").tag(cartography.RendererKind.graduated)
+                    }
+                }
+                if renderer == .single {
+                    if layer.geomKind != .line {
+                        GridRow {
+                            Text("Fill")
+                            ColorPicker(color: fill) { apply() }
+                        }
+                    }
+                } else {
+                    GridRow {
+                        Text("Field")
+                        Picker(selection: field, style: .menu, onChange: { apply() }) {
+                            for f in if renderer == .graduated { numberFields } else { fields } {
+                                Text(f).tag(f)
+                            }
+                        }
+                    }
+                    GridRow {
+                        Text("Ramp")
+                        Picker(selection: ramp, style: .menu, onChange: { apply() }) {
+                            for r in cartography.rampNames() {
+                                Text(r).tag(r)
+                            }
+                        }
+                    }
+                    if renderer == .graduated {
+                        GridRow {
+                            Text("Classes")
+                            HStack {
+                                Picker(selection: mode, style: .menu, onChange: { apply() }) {
+                                    Text("Natural breaks").tag(cartography.ClassMode.naturalBreaks)
+                                    Text("Equal intervals").tag(cartography.ClassMode.equalInterval)
+                                    Text("Quantiles").tag(cartography.ClassMode.quantile)
+                                    Text("Pretty breaks").tag(cartography.ClassMode.prettyBreaks)
+                                }
+                                Stepper(value: classes, from: 2, to: 10) { apply() }
+                            }
+                        }
+                    }
+                }
+                if layer.geomKind == .line && renderer == .single {
+                    GridRow {
+                        Text("Line")
+                        ColorPicker(color: stroke) { apply() }
+                    }
+                } else if layer.geomKind != .line {
+                    GridRow {
+                        Text("Outline")
+                        ColorPicker(color: stroke) { apply() }
+                    }
+                }
+                GridRow {
+                    Text(if layer.geomKind == .line { "Width" } else { "Outline width" })
+                    Stepper(value: width, step: 0.5, from: 0, to: 12) { apply() }
+                }
+                if layer.geomKind == .point {
+                    GridRow {
+                        Text("Size")
+                        Stepper(value: size, step: 1, from: 2, to: 40) { apply() }
+                    }
+                    GridRow {
+                        Text("Marker")
+                        Picker(selection: marker, style: .menu, onChange: { apply() }) {
+                            Text("Circle").tag(cartography.MarkerShape.circle)
+                            Text("Square").tag(cartography.MarkerShape.square)
+                            Text("Triangle").tag(cartography.MarkerShape.triangle)
+                            Text("Diamond").tag(cartography.MarkerShape.diamond)
+                            Text("Star").tag(cartography.MarkerShape.star)
+                            Text("Cross").tag(cartography.MarkerShape.cross)
+                            Text("Hexagon").tag(cartography.MarkerShape.hexagon)
+                        }
+                    }
+                }
+            }
+            if layer.kind == .raster {
+                GridRow {
+                    Text("Look")
+                    Picker(selection: look, style: .menu, onChange: { apply() }) {
+                        Text("Gray").tag(cartography.RasterLook.gray)
+                        Text("Color ramp").tag(cartography.RasterLook.ramp)
+                        Text("Hillshade").tag(cartography.RasterLook.hillshade)
+                    }
+                }
+                if look == .ramp {
+                    GridRow {
+                        Text("Ramp")
+                        Picker(selection: rasterRamp, style: .menu, onChange: { apply() }) {
+                            for r in cartography.rampNames() {
+                                Text(r).tag(r)
+                            }
+                        }
+                    }
+                }
+            }
+            GridRow {
+                Text("Opacity")
+                Slider(value: opacity, from: 0.05, to: 1, step: 0.05) { apply() }
+            }
+        }
+        if layer.kind == .vector && !fields.isEmpty {
+            Divider()
+            Toggle("Labels", isOn: labelsOn) { apply() }
+            if labelsOn {
+                Grid(alignment: .leading) {
+                    GridRow {
+                        Text("Field")
+                        Picker(selection: labelField, style: .menu, onChange: { apply() }) {
+                            for f in fields {
+                                Text(f).tag(f)
+                            }
+                        }
+                    }
+                    GridRow {
+                        Text("Size")
+                        Stepper(value: labelSize, step: 1, from: 6, to: 36) { apply() }
+                    }
+                }
+            }
+        }
+    }
+    .frame(width: 300)
+    .onAppear { load() }
+
+    // The editor's values from the layer.
+    fn load() {
+        if let at = ws.indexOf(id) {
+            let l = ws.map.layers[at]
+            renderer = l.style.kind
+            fill = core.colorOf(l.style.symbol.fill)
+            stroke = core.colorOf(l.style.symbol.stroke)
+            width = l.style.symbol.strokeWidth
+            size = l.style.symbol.size
+            marker = l.style.symbol.marker
+            opacity = l.opacity
+            let fs = l.fieldNames()
+            field = if l.style.field != "" { l.style.field } else { fs.first ?? "" }
+            if l.style.ramp != "" {
+                ramp = l.style.ramp
+            }
+            mode = l.style.mode
+            if l.style.classes.count >= 2 && l.style.kind == .graduated {
+                classes = l.style.classes.count
+            }
+            labelsOn = l.labels.enabled
+            labelField = if l.labels.field != "" { l.labels.field } else { guessLabelField(fs) }
+            labelSize = l.labels.size
+            look = l.rasterStyle.look
+            rasterRamp = l.rasterStyle.ramp
+            loaded = true
+        }
+    }
+
+    // The layer's style from the editor's values.
+    fn apply() {
+        if !loaded {
+            return
+        }
+        if let at = ws.indexOf(id) {
+            var l = ws.map.layers[at]
+            l.opacity = opacity
+            if l.kind == .vector {
+                var sym = l.style.symbol
+                sym.fill = core.rgbaOf(fill)
+                sym.stroke = core.rgbaOf(stroke)
+                sym.strokeWidth = width
+                sym.size = size
+                sym.marker = marker
+                match renderer {
+                    .single -> {
+                        l.style = cartography.Style()
+                        l.style.symbol = sym
+                    }
+                    .categorized -> {
+                        if field != "" {
+                            l.style = cartography.categorizedStyle(layer: l, field: field, ramp: ramp)
+                        }
+                    }
+                    .graduated -> {
+                        if !numberFieldsOf(l).contains(field) {
+                            field = numberFieldsOf(l).first ?? ""
+                        }
+                        if field != "" {
+                            l.style = cartography.graduatedStyle(layer: l, field: field, mode: mode, count: classes, ramp: ramp)
+                        }
+                    }
+                }
+                l.style.symbol = sym
+                for k in 0..l.style.classes.count {
+                    l.style.classes[k].symbol.strokeWidth = width
+                    l.style.classes[k].symbol.size = size
+                    l.style.classes[k].symbol.marker = marker
+                    if l.geomKind != .line {
+                        l.style.classes[k].symbol.stroke = sym.stroke
+                    }
+                }
+                l.labels.enabled = labelsOn && labelField != ""
+                l.labels.field = labelField
+                l.labels.size = labelSize
+            } else if l.kind == .raster {
+                if look == .ramp {
+                    l.rasterStyle = cartography.rampRasterStyle(l, ramp: rasterRamp, band: l.rasterStyle.band)
+                }
+                l.rasterStyle.look = look
+                l.rasterStyle.ramp = rasterRamp
+            }
+            ws.map.layers[at] = l
+            ws.map.refresh(at)
+            ws.dirty = true
+        }
+    }
+}
+
+fn numberFieldsOf(_ l: cartography.Layer) -> [String] {
+    l.columns.filter { c in c.isNumeric() }.map { c in c.name }
+}
+
+// A field that looks like it names the features, or the first one.
+fn guessLabelField(_ fields: [String]) -> String {
+    for f in fields {
+        let low = f.lowercase()
+        if low == "name" || low == "title" || low == "label" || low.hasPrefix("name") {
+            return f
+        }
+    }
+    fields.first ?? ""
+}

@@ -1,0 +1,112 @@
+// SimpleMap core: finding places by name with OpenStreetMap's Nominatim
+// (free, no key; at most one search a second, with a User-Agent naming
+// the app, as its usage policy asks).
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+
+/// A place found by a search.
+public struct Place {
+    name: String = ""
+    lon: Float = 0.0
+    lat: Float = 0.0
+    /// South, north, west and east, when Nominatim gives them.
+    south: Float = 0.0
+    north: Float = 0.0
+    west: Float = 0.0
+    east: Float = 0.0
+    hasBox: Bool = false
+}
+
+// One result as Nominatim's JSON has it (numbers come as text).
+struct NominatimHit {
+    display_name: String = ""
+    lat: String = ""
+    lon: String = ""
+    boundingbox: [String] = []
+}
+
+public fn userAgent() -> String {
+    "SimpleMap/0.1 (https://syncster.dev)"
+}
+
+/// The address that searches for `query`, giving at most `limit` places.
+public fn searchUrl(_ query: String, limit: Int = 8) -> String {
+    "https://nominatim.openstreetmap.org/search?format=jsonv2&limit={limit}&q={query.trim().urlEncoded}"
+}
+
+/// The places in Nominatim's answer (none if it isn't one).
+public fn parsePlaces(_ json: String) -> [Place] {
+    let hits: [NominatimHit] = fromJson(json) ?? []
+    var out: [Place] = []
+    for h in hits {
+        let lon = Float(h.lon) ?? (0.0 / 0.0)
+        let lat = Float(h.lat) ?? (0.0 / 0.0)
+        if !lon.isFinite || !lat.isFinite {
+            continue
+        }
+        var p = Place(name: h.display_name, lon: lon, lat: lat)
+        if h.boundingbox.count == 4 {
+            let s = Float(h.boundingbox[0]) ?? (0.0 / 0.0)
+            let n = Float(h.boundingbox[1]) ?? (0.0 / 0.0)
+            let w = Float(h.boundingbox[2]) ?? (0.0 / 0.0)
+            let e = Float(h.boundingbox[3]) ?? (0.0 / 0.0)
+            if s.isFinite && n.isFinite && w.isFinite && e.isFinite {
+                p.south = s
+                p.north = n
+                p.west = w
+                p.east = e
+                p.hasBox = true
+            }
+        }
+        out.append(p)
+    }
+    out
+}
+
+/// Searches in the background; `done` gets the places, or an error's text.
+public fn searchPlaces(_ query: String, done: fn([Place], String)) {
+    let _id = request(url: searchUrl(query), headers: ["User-Agent": userAgent(), "Accept-Language": "en"]) { r in
+        if r.ok {
+            done(parsePlaces(r.text), "")
+        } else if r.status == 0 {
+            done([], "Couldn't reach the place search: {r.error}")
+        } else {
+            done([], "The place search answered {r.status}")
+        }
+    }
+}
+
+/// The part of the map (in its system) to show for a place: its box, or
+/// about a kilometre around it.
+public fn placeBox(_ m: cartography.Map, _ p: Place) -> cartography.Box {
+    var w = p.lon - 0.006
+    var e = p.lon + 0.006
+    var s = p.lat - 0.005
+    var n = p.lat + 0.005
+    if p.hasBox && (p.north - p.south) > 0.0001 {
+        w = p.west
+        e = p.east
+        s = p.south
+        n = p.north
+    }
+    var b = cartography.Box()
+    let (x1, y1) = m.fromLonLat(w, s)
+    let (x2, y2) = m.fromLonLat(e, n)
+    b.add(x1, y1)
+    b.add(x2, y2)
+    b
+}
+
+/// A one-point layer marking a found place, labeled with the first part of
+/// its name.
+public fn placeLayer(_ p: Place) -> cartography.Layer {
+    var l = cartography.Layer(name: "Search result", geomKind: .point)
+    l.geoms = [cartography.pointGeometry(p.lon, p.lat)]
+    let short = p.name.split(",").first ?? p.name
+    l.columns = [cartography.textColumn(name: "name", values: [short.trim()]), cartography.textColumn(name: "address", values: [p.name])]
+    l.style.symbol = cartography.Symbol(fill: cartography.rgb(0, 122, 255), stroke: cartography.rgb(255, 255, 255), strokeWidth: 1.5, size: 12, marker: .star)
+    l.labels = cartography.LabelStyle(enabled: true, field: "name", size: 12, bold: true)
+    l
+}

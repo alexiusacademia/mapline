@@ -1,0 +1,324 @@
+// SimpleMap — a simple map viewer. The layers pane on the left (basemap,
+// layers in groups, styles, the clicked feature); the map on the right,
+// with a place search above it; the mouse position and scale in the
+// status bar. Layers come from files (GeoJSON, Shapefile, GeoPackage,
+// KML, GPX, CSV, WKT, GeoTIFF, ASCII grids, SRTM), from a CSV of names
+// and coordinates (into a new layer or an existing one), or from a place
+// search. The whole map saves as a .smap project.
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+import "core"
+
+app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["smap"]) {
+    state ws = core.startWorkspace()
+    state pane = 290.0
+    state mouse = ""
+    state featureTitle = ""
+    state feature: [FieldValue] = []
+    state query = ""
+    state places: [core.Place] = []
+    state showPlaces = false
+    state searchNote = ""
+    state legend = false
+    state northArrow = false
+    state csvOpen = false
+    state csvPath = ""
+    state csvText = ""
+    state csvColumns = core.CsvColumns()
+    state showAbout = false
+
+    HSplit(size: pane) {
+        LayersPane(ws: ws, featureTitle: featureTitle, feature: feature,
+                   onAddFiles: { addFiles() }, onImportCsv: { importCsv() })
+            .frame(minWidth: 220)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                SearchField("Find a place", text: query)
+                    .onSubmit { search() }
+                    .frame(width: 320)
+                    .popover(isPresented: showPlaces) {
+                        VStack(spacing: 0, alignment: .leading) {
+                            if places.isEmpty {
+                                Text(searchNote).font(size: 12).color(.secondary).padding(6)
+                            }
+                            for (k, p) in places.enumerated() {
+                                Text(p.name)
+                                    .font(size: 12)
+                                    .padding(6)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .hoverBackground(.lightGray, radius: 4)
+                                    .onTap { goTo(k) }
+                            }
+                        }
+                        .frame(width: 360)
+                    }
+                Spacer()
+                Button("Add Layers…") { addFiles() }
+                Button("Import CSV…") { importCsv() }
+                Icon(.zoomOut).tooltip("Zoom to all layers").onTap { ws.zoomToAll() }
+            }
+            .padding(8)
+            Divider()
+            cartography.MapView(map: ws.map, northArrow: northArrow, legend: legend, onMouse: { lon, lat in
+                mouse = "{lat.formatted(decimals: 5)}°, {lon.formatted(decimals: 5)}°"
+            }) { hit in
+                identify(hit)
+            }
+        }
+    }
+    .statusBar {
+        Text(if ws.path == "" { "Untitled" } else { ws.path.fileName })
+        if ws.dirty {
+            Text("Edited")
+        }
+        Spacer()
+        Text(mouse)
+        Text("1:{cartography.groupedNumber(ws.map.scaleDenominator())}")
+    }
+    .menuBar {
+        Menu("SimpleMap") {
+            MenuItem("About SimpleMap") { showAbout = true }
+        }
+        Menu("File") {
+            MenuItem("New Map", shortcut: "cmd+n") { newMap() }
+            MenuItem("Open Project…", shortcut: "cmd+o") { openProjectDialog() }
+            MenuDivider()
+            MenuItem("Save Project", shortcut: "cmd+s") { save() }
+            MenuItem("Save Project As…", shortcut: "cmd+shift+s") { saveAs() }
+            MenuDivider()
+            MenuItem("Add Layers…", shortcut: "cmd+shift+a") { addFiles() }
+            MenuItem("Import CSV Points…", shortcut: "cmd+shift+i") { importCsv() }
+            MenuDivider()
+            MenuItem("Export Map Image…", shortcut: "cmd+e") { exportImage() }
+        }
+        Menu("View") {
+            MenuItem("Zoom to All Layers", shortcut: "cmd+0") { ws.zoomToAll() }
+            MenuItem("Whole World") { ws.map.fit(core.worldBox(ws.map)) }
+            MenuDivider()
+            MenuItem("Legend", shortcut: "cmd+l", checked: legend) { legend = !legend }
+            MenuItem("North Arrow", checked: northArrow) { northArrow = !northArrow }
+            Menu("Basemap") {
+                for n in core.basemapNames() {
+                    MenuItem(n, checked: ws.basemap == n) { ws.setBasemap(n) }
+                }
+            }
+        }
+        Menu("Layer") {
+            MenuItem("New Group", shortcut: "cmd+g") {
+                let _name = ws.newGroup()
+            }
+            MenuItem("Clear Selection") {
+                ws.map.clearSelection()
+                featureTitle = ""
+                feature = []
+            }
+        }
+    }
+    .sheet(isPresented: csvOpen) {
+        CsvSheet(ws: ws, path: csvPath, text: csvText, columns: csvColumns) { message in
+            showNotice(message)
+        }
+    }
+    .sheet(isPresented: showAbout) {
+        AboutSheet()
+    }
+    .onDrop { path in openPath(path) }
+    .onOpenFile { path in openPath(path) }
+    .onCloseRequest {
+        if !ws.dirty || confirm("Close without saving?", message: "The map has changes that aren't saved.", confirmLabel: "Close") {
+            closeWindow()
+        }
+    }
+
+    // ----- layers -----
+
+    fn addFiles() {
+        for path in openFiles(title: "Add layers", types: core.layerFileTypes()) {
+            openPath(path)
+        }
+    }
+
+    fn importCsv() {
+        if let path = openFile(title: "Import points from a CSV", types: ["csv", "tsv", "txt"]) {
+            startCsv(path)
+        }
+    }
+
+    fn startCsv(_ path: String) {
+        match readText(path) {
+            .failure(e) -> alert("Couldn't read the CSV", message: e.message, kind: .error)
+            .ok(text) -> match core.csvColumns(text) {
+                .failure(e) -> alert("Couldn't read the CSV", message: e.message, kind: .error)
+                .ok(cols) -> {
+                    csvPath = path
+                    csvText = text
+                    csvColumns = cols
+                    csvOpen = true
+                }
+            }
+        }
+    }
+
+    // A file dropped, opened by the system or chosen: a project, a CSV
+    // (asked about), or any file cartography reads.
+    fn openPath(_ path: String) {
+        let ext = path.fileExtension.lowercase()
+        if ext == "smap" {
+            if !ws.dirty || confirm("Open “{path.fileName}” without saving this map?", confirmLabel: "Open") {
+                openProjectAt(path)
+            }
+            return
+        }
+        if ext == "csv" || ext == "tsv" || ext == "txt" {
+            startCsv(path)
+            return
+        }
+        match cartography.readLayers(path) {
+            .failure(e) -> alert("Couldn't open {path.fileName}", message: e.message, kind: .error)
+            .ok(layers) -> {
+                let first = ws.idsTopFirst().isEmpty
+                var last = 0
+                for l in layers {
+                    var layer = l
+                    // Areas let the basemap show through.
+                    if layer.kind == .vector && layer.geomKind == .polygon {
+                        layer.opacity = 0.7
+                    }
+                    last = ws.addLayer(layer, path: path)
+                }
+                if first && last > 0 {
+                    ws.zoomToAll()
+                }
+                showNotice("Added {path.fileName}")
+            }
+        }
+    }
+
+    fn identify(_ hit: cartography.Hit?) {
+        if let h = hit {
+            featureTitle = ws.map.layers[h.layer].name
+            feature = ws.map.attributes(h).map { p in FieldValue(name: p.0, value: p.1) }
+        } else {
+            featureTitle = ""
+            feature = []
+        }
+    }
+
+    // ----- place search -----
+
+    fn search() {
+        let q = query.trim()
+        if q == "" {
+            return
+        }
+        places = []
+        searchNote = "Searching…"
+        showPlaces = true
+        core.searchPlaces(q) { found, problem in
+            places = found
+            searchNote = if problem != "" { problem } else { "Nothing found for “{q}”" }
+        }
+    }
+
+    fn goTo(_ k: Int) {
+        if k < 0 || k >= places.count {
+            return
+        }
+        let p = places[k]
+        showPlaces = false
+        // One marker for the last place found.
+        for id in ws.idsTopFirst() {
+            if let i = ws.indexOf(id) {
+                if ws.map.layers[i].name == "Search result" && ws.infos[i].path == "" {
+                    ws.removeLayer(id)
+                }
+            }
+        }
+        let _id = ws.addLayer(core.placeLayer(p))
+        ws.map.fit(core.placeBox(ws.map, p))
+    }
+
+    // ----- projects -----
+
+    fn newMap() {
+        if !ws.dirty || confirm("Start a new map without saving this one?", confirmLabel: "New Map") {
+            ws = core.sizedLike(core.startWorkspace(), ws)
+            featureTitle = ""
+            feature = []
+        }
+    }
+
+    fn openProjectDialog() {
+        if let path = openFile(title: "Open a SimpleMap project", types: ["smap"]) {
+            openPath(path)
+        }
+    }
+
+    fn openProjectAt(_ path: String) {
+        match core.openProject(path) {
+            .failure(e) -> alert("Couldn't open {path.fileName}", message: e.message, kind: .error)
+            .ok(r) -> {
+                let (opened, problems) = r
+                ws = core.sizedLike(opened, ws)
+                featureTitle = ""
+                feature = []
+                if !problems.isEmpty {
+                    alert("Some layers couldn't be opened", message: problems.joined(separator: "\n"), kind: .warning)
+                }
+            }
+        }
+    }
+
+    fn save() {
+        if ws.path == "" {
+            saveAs()
+        } else {
+            writeProject(ws.path)
+        }
+    }
+
+    fn saveAs() {
+        let name = if ws.path == "" { "Map.smap" } else { ws.path.fileName }
+        if let path = saveFile(title: "Save the map", name: name, types: ["smap"]) {
+            writeProject(path)
+        }
+    }
+
+    fn writeProject(_ path: String) {
+        if let e = core.saveProject(ws, path) {
+            alert("Couldn't save", message: e.message, kind: .error)
+        } else {
+            ws.path = path
+            ws.dirty = false
+            showNotice("Saved {path.fileName}")
+        }
+    }
+
+    fn exportImage() {
+        if let path = saveFile(title: "Export the map as a picture", name: "Map.png", types: ["png"]) {
+            if ws.map.savePicture(path, width: ws.map.vp.width, height: ws.map.vp.height) {
+                showNotice("Exported {path.fileName}")
+            } else {
+                alert("Couldn't export the map", kind: .error)
+            }
+        }
+    }
+}
+
+view AboutSheet() {
+    VStack(spacing: 8) {
+        Text("SimpleMap").font(size: 20, weight: .bold)
+        Text("Version 0.1.0").color(.secondary)
+        Text("A simple map viewer: basemaps, layers from files and CSVs, styles and groups.")
+            .font(size: 12)
+        Text("Alexius Academia")
+        Link("syncster.dev", url: "https://syncster.dev")
+        Text("Map data © OpenStreetMap contributors and the basemap providers; place search by Nominatim.")
+            .font(size: 11)
+            .color(.secondary)
+        Button("OK") { dismiss() }
+    }
+    .frame(width: 320)
+}
