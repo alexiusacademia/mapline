@@ -1,0 +1,60 @@
+// Makes data/places.geojson for SimpleMap's offline place names from
+// Natural Earth's 1:10m populated places (simple), public domain:
+//   tessel run tools/places <folder with ne_10m_populated_places_simple.shp>
+// Keeps the name, country, population and scale rank, most important
+// places first (labels are placed in that order).
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+
+fn main() {
+    let args = arguments()
+    if args.isEmpty {
+        print("usage: tessel run tools/places <folder>")
+        return
+    }
+    let path = joinPath(args[0], "ne_10m_populated_places_simple.shp")
+    match cartography.readShapefile(path) {
+        .failure(e) -> print("can't read it: {e.message}")
+        .ok(src) -> {
+            let name = src.columnIndex("name") ?? -1
+            let country = src.columnIndex("adm0name") ?? -1
+            let pop = src.columnIndex("pop_max") ?? -1
+            let rank = src.columnIndex("scalerank") ?? -1
+            if name < 0 || country < 0 || pop < 0 || rank < 0 {
+                print("missing fields: {src.fieldNames()}")
+                return
+            }
+            var all: [Int] = []
+            for i in 0..src.geoms.count {
+                all.append(i)
+            }
+            let order = all.sorted(by: { a, b in
+                let ra = src.columns[rank].number(a)
+                let rb = src.columns[rank].number(b)
+                if ra != rb { ra < rb } else { src.columns[pop].number(a) > src.columns[pop].number(b) }
+            })
+            var out = cartography.Layer(name: "Place names", geomKind: .point)
+            out.columns = [
+                cartography.textColumn(name: "name", values: []),
+                cartography.textColumn(name: "country", values: []),
+                cartography.numberColumn(name: "population", values: [], whole: true),
+                cartography.numberColumn(name: "rank", values: [], whole: true),
+            ]
+            for i in order {
+                out.addFeature(src.geoms[i], values: [
+                    cartography.Value.text(value: src.columns[name].display(i)),
+                    cartography.Value.text(value: src.columns[country].display(i)),
+                    cartography.Value.num(value: src.columns[pop].number(i)),
+                    cartography.Value.num(value: src.columns[rank].number(i)),
+                ])
+            }
+            if let e = writeText(path: "data/places.geojson", text: cartography.geoJSON(out, decimals: 4)) {
+                print("can't write: {e.message}")
+            } else {
+                print("{out.geoms.count} places")
+            }
+        }
+    }
+}

@@ -240,3 +240,51 @@ test "a CSV with DMS coordinates, a BOM and CRLF lines" {
         .failure(e) -> expect(e.message == "")
     }
 }
+
+test "basemaps without names are offered" {
+    let names = core.basemapNames()
+    expect(names.contains("Esri Light Gray (no names)"))
+    expect(!names.contains("CARTO Positron"))
+    expect(!core.basemapHasNames("Esri Dark Gray (no names)"))
+    expect(!core.basemapHasNames("Esri World Imagery"))
+    expect(core.basemapHasNames("OpenStreetMap"))
+    var ws = core.startWorkspace(basemap: "Esri Shaded Relief (no names)")
+    expect(ws.basemap == "Esri Shaded Relief (no names)")
+    expect(ws.map.layers[0].urlTemplate.contains("World_Shaded_Relief"))
+}
+
+test "offline place names show more places as the map zooms in" {
+    expect(core.placesRankFor(500_000_000) == 1)
+    expect(core.placesRankFor(10_000_000) == 5)
+    expect(core.placesRankFor(50_000) == 10)
+    var ws = core.startWorkspace(basemap: "None")
+    let r = ws.addPlaceNames(online: false)
+    expect(r.error() == nil)
+    let id = r.value() ?? 0
+    let i = ws.indexOf(id) ?? 0
+    expect(ws.map.layers[i].geoms.count == 7342)
+    expect(ws.map.layers[i].labels.enabled && ws.map.layers[i].labels.field == "name")
+    ws.map.vp.resize(900, 600)
+    ws.map.setScaleDenominator(200_000_000)
+    ws.updatePlaces()
+    let few = ws.map.layers[i].shownCount()
+    ws.map.setScaleDenominator(100_000)
+    ws.updatePlaces()
+    let many = ws.map.layers[i].shownCount()
+    expect(few > 0 && few < 300)
+    expect(many == 7342)
+}
+
+test "place-name layers and tile layers survive a project" {
+    var ws = core.startWorkspace(basemap: "Esri Light Gray (no names)")
+    let _a = ws.addPlaceNames(online: true)
+    let b = ws.addPlaceNames(online: false).value() ?? 0
+    let bi = ws.indexOf(b) ?? 0
+    ws.map.layers[bi].labels.size = 15
+    let back = (core.workspaceFromJson(core.projectJson(ws)).value() ?? (core.Workspace(), [])).0
+    expect(rows(back) == ["Place names (offline)", "Place names (online)"])
+    expect(back.map.layers[1].kind == .tiles && back.map.layers[1].urlTemplate.contains("World_Boundaries_and_Places"))
+    expect(back.infos[2].role == core.placesRole())
+    expect(back.map.layers[2].labels.size == 15.0)
+    expect(back.basemap == "Esri Light Gray (no names)")
+}

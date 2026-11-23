@@ -23,6 +23,13 @@ public struct SavedLayer {
     rasterStyle: cartography.RasterStyle = cartography.RasterStyle()
     minScale: Float = 0.0
     maxScale: Float = 0.0
+    /// LayerInfo.role ("" or `placesRole()`).
+    role: String = ""
+    /// For a tile layer: its address and credit.
+    tileUrl: String = ""
+    attribution: String = ""
+    minZoom: Int = 0
+    maxZoom: Int = 19
 }
 
 public struct SavedProject {
@@ -48,8 +55,16 @@ public fn projectJson(_ ws: Workspace) -> String {
         let l = ws.map.layers[i]
         var s = SavedLayer(name: l.name, group: info.group, shown: info.shown, opacity: l.opacity,
                            style: l.style, labels: l.labels, rasterStyle: l.rasterStyle,
-                           minScale: l.minScale, maxScale: l.maxScale)
-        if info.path != "" && !l.modified && fileExists(info.path) {
+                           minScale: l.minScale, maxScale: l.maxScale, role: info.role)
+        if l.kind == .tiles {
+            s.tileUrl = l.urlTemplate
+            s.attribution = l.attribution
+            s.minZoom = l.minZoom
+            s.maxZoom = l.maxZoom
+        } else if info.role == placesRole() {
+            // Found again from the app's own file when opened.
+            s.path = "places"
+        } else if info.path != "" && !l.modified && fileExists(info.path) {
             s.path = info.path
             s.part = partOf(info.path, l.name)
         } else if l.kind == .vector {
@@ -91,7 +106,20 @@ public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Worksp
     for s in p.layers {
         var layer = cartography.Layer()
         var from = ""
-        if s.path != "" {
+        if s.tileUrl != "" {
+            layer = cartography.xyzLayer(url: s.tileUrl, name: s.name, attribution: s.attribution, minZoom: s.minZoom, maxZoom: s.maxZoom)
+        } else if s.role == placesRole() {
+            match offlinePlaceNames(placesFile()) {
+                .ok(l) -> {
+                    layer = l
+                    from = placesFile()
+                }
+                .failure(e) -> {
+                    problems.append("{s.name}: {e.message}")
+                    continue
+                }
+            }
+        } else if s.path != "" {
             match cartography.readLayers(s.path) {
                 .ok(layers) -> {
                     if layers.isEmpty {
@@ -135,6 +163,7 @@ public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Worksp
         if let i = ws.indexOf(id) {
             ws.infos[i].group = s.group
             ws.infos[i].shown = s.shown
+            ws.infos[i].role = s.role
         }
     }
     // Groups named by layers but missing from the list.
@@ -149,6 +178,7 @@ public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Worksp
         ws.map.vp.centerY = p.centerY
         ws.map.vp.scale = p.scale
     }
+    ws.updatePlaces()
     ws.path = path
     ws.dirty = false
     Result.ok(value: (ws, problems))

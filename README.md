@@ -9,6 +9,14 @@ on the [cartography](https://cartography-package.syncster.dev) package.
   to group, remove); groups (folders) that fold, hide and move as one;
   drag rows to reorder (a layer dropped on a group goes into it, below the
   last row goes to the bottom); the clicked feature's attributes below.
+- **Place names:** the T button (or Layer → Add Place Names) adds them as
+  a layer you switch on and off like any other: **online** (Esri's
+  transparent label tiles: detailed, needs the internet) or **offline**
+  (Natural Earth's 7,342 cities and towns in `data/places.geojson`, more
+  as you zoom in, styled like any layer). Use them over a basemap without
+  names: Esri Light Gray, Dark Gray or Shaded Relief (no names), or
+  imagery. `tools/places` rebuilds the file from Natural Earth's
+  `ne_10m_populated_places_simple` shapefile.
 - **Map (right):** pan, zoom, fit, scale bar, optional legend and north
   arrow; a place search (OpenStreetMap Nominatim) above it.
 - **Files:** GeoJSON, Shapefile, GeoPackage, KML, GPX, WKT, GeoTIFF, ASCII
@@ -35,4 +43,5 @@ tools/smoke.sh                      # the app driven headless (snapshots in buil
 search, project file, colors); the root files are the window
 (`main.tsl`, `panel.tsl`, `styling.tsl`, `csvsheet.tsl`). `samples/` has
 Natural Earth countries and rivers (public domain) and two CSVs of
-Philippine cities.
+Philippine cities; `data/` has the offline place names (Natural Earth,
+public domain).

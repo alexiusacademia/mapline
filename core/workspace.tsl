@@ -23,6 +23,11 @@ public struct LayerInfo {
     path: String = ""
     /// The basemap tile layer at the bottom.
     basemap: Bool = false
+    /// What the layer is for: "" (an ordinary layer) or `placesRole()`.
+    role: String = ""
+    /// For place names: the rank its features show up to now (-1: not
+    /// worked out yet).
+    shownRank: Int = -1
 }
 
 /// A folder of layers.
@@ -38,16 +43,36 @@ public enum Node {
     layer(id: Int)
 }
 
-/// The basemap choices: "None", then cartography's keyless sources.
-public fn basemapNames() -> [String] {
-    var names = ["None"]
+/// The keyless basemaps: cartography's (without CARTO's, which now need
+/// an API key), and Esri's maps without place names, for showing names of
+/// your choice over them.
+public fn basemapSources() -> [cartography.TileSource] {
+    var out: [cartography.TileSource] = []
     for s in cartography.tileSources() {
-        // CARTO's basemaps now need an API key.
         if !s.name.hasPrefix("CARTO") {
-            names.append(s.name)
+            out.append(s)
         }
     }
+    let esri = "https://server.arcgisonline.com/ArcGIS/rest/services/"
+    out.append(cartography.TileSource(name: "Esri Light Gray (no names)", url: esri + "Canvas/World_Light_Gray_Base/MapServer/tile/\{z}/\{y}/\{x}", maxZoom: 16, attribution: "Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community"))
+    out.append(cartography.TileSource(name: "Esri Dark Gray (no names)", url: esri + "Canvas/World_Dark_Gray_Base/MapServer/tile/\{z}/\{y}/\{x}", maxZoom: 16, attribution: "Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community"))
+    out.append(cartography.TileSource(name: "Esri Shaded Relief (no names)", url: esri + "World_Shaded_Relief/MapServer/tile/\{z}/\{y}/\{x}", maxZoom: 13, attribution: "Tiles © Esri — Source: Esri"))
+    out
+}
+
+/// The basemap choices: "None", then `basemapSources()`.
+public fn basemapNames() -> [String] {
+    var names = ["None"]
+    for s in basemapSources() {
+        names.append(s.name)
+    }
     names
+}
+
+/// Whether a basemap prints place names itself (so place-name layers
+/// would double them).
+public fn basemapHasNames(_ name: String) -> Bool {
+    !(name == "None" || name.contains("(no names)") || name.contains("Imagery") || name.contains("Shaded Relief"))
 }
 
 public struct Workspace {
@@ -171,7 +196,7 @@ public struct Workspace {
             infos.remove(at: 0)
         }
         basemap = "None"
-        if let s = cartography.tileSource(named: name) {
+        if let s = basemapSources().first(where: { b in b.name == name }) {
             map.insert(cartography.tileLayer(s), at: 0)
             infos.insert(LayerInfo(id: nextId, basemap: true), at: 0)
             nextId += 1
@@ -391,6 +416,37 @@ public struct Workspace {
     fn setGroupOpen(_ name: String, _ on: Bool) {
         if let gi = groupIndex(name) {
             groups[gi].open = on
+        }
+    }
+
+    // ----- place names -----
+
+    /// Adds place names on top: online (Esri's label tiles) or offline
+    /// (the places file that comes with the app). Gives the new layer's id.
+    fn addPlaceNames(online: Bool) -> Result<Int> {
+        if online {
+            return Result.ok(value: addLayer(onlinePlaceNames()))
+        }
+        let path = placesFile()
+        let layer = try offlinePlaceNames(path)
+        let id = addLayer(layer, path: path)
+        if let i = indexOf(id) {
+            infos[i].role = placesRole()
+        }
+        updatePlaces()
+        Result.ok(value: id)
+    }
+
+    /// Shows the place names the scale calls for. Cheap when nothing
+    /// changes, so it can run on every tick of the view.
+    fn updatePlaces() {
+        let rank = placesRankFor(map.scaleDenominator())
+        for i in 0..infos.count {
+            if infos[i].role == placesRole() && infos[i].shownRank != rank {
+                infos[i].shownRank = rank
+                map.layers[i].hidden = placesHidden(map.layers[i], rank)
+                map.refresh(i)
+            }
         }
     }
 

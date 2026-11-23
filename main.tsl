@@ -28,10 +28,11 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     state csvText = ""
     state csvColumns = core.CsvColumns()
     state showAbout = false
+    state ticker = -1
 
     HSplit(size: pane) {
         LayersPane(ws: ws, featureTitle: featureTitle, feature: feature,
-                   onAddFiles: { addFiles() }, onImportCsv: { importCsv() })
+                   onAddFiles: { addFiles() }, onImportCsv: { importCsv() }, onAddPlaces: { online in addPlaces(online) })
             .frame(minWidth: 220)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -106,6 +107,11 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             }
         }
         Menu("Layer") {
+            Menu("Add Place Names") {
+                MenuItem("Online (Esri)") { addPlaces(true) }
+                MenuItem("Offline (Natural Earth)") { addPlaces(false) }
+            }
+            MenuDivider()
             MenuItem("New Group", shortcut: "cmd+g") {
                 let _name = ws.newGroup()
             }
@@ -123,6 +129,12 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     }
     .sheet(isPresented: showAbout) {
         AboutSheet()
+    }
+    .onAppear {
+        // Offline place names follow the scale.
+        if ticker < 0 {
+            ticker = every(seconds: 0.25) { ws.updatePlaces() }
+        }
     }
     .onDrop { path in openPath(path) }
     .onOpenFile { path in openPath(path) }
@@ -192,6 +204,17 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                     ws.zoomToAll()
                 }
                 showNotice("Added {path.fileName}")
+            }
+        }
+    }
+
+    fn addPlaces(_ online: Bool) {
+        match ws.addPlaceNames(online: online) {
+            .failure(e) -> alert("Couldn't add place names", message: e.message, kind: .error)
+            .ok(_id) -> {
+                if core.basemapHasNames(ws.basemap) {
+                    showNotice("{ws.basemap} has its own names: pick a basemap marked “no names” to see only these")
+                }
             }
         }
     }

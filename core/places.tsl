@@ -1,0 +1,96 @@
+// SimpleMap core: place names as a layer of the list, from two sources.
+// Online: Esri's transparent tiles of place names and borders (keyless),
+// for any basemap that has no names of its own. Offline: Natural Earth's
+// 7,342 populated places (public domain) in data/places.geojson, drawn by
+// cartography with halos; more of them show as the map zooms in (by
+// Natural Earth's scale rank), and they can be styled like any layer.
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+
+/// LayerInfo.role of the offline place names, whose features show by rank.
+public fn placesRole() -> String {
+    "places"
+}
+
+public fn onlinePlacesName() -> String {
+    "Place names (online)"
+}
+
+public fn offlinePlacesName() -> String {
+    "Place names (offline)"
+}
+
+/// The online place names: Esri's World Boundaries and Places tiles.
+public fn onlinePlaceNames() -> cartography.Layer {
+    cartography.xyzLayer(url: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/\{z}/\{y}/\{x}",
+                         name: onlinePlacesName(), attribution: "Labels © Esri", maxZoom: 19)
+}
+
+/// The places file that comes with the app: next to the app or its
+/// source (data/places.geojson), or one folder up (a build folder), or in
+/// a macOS bundle's Resources.
+public fn placesFile() -> String {
+    let here = appFolder()
+    for p in [joinPath(here, "data/places.geojson"),
+              joinPath(here, "../data/places.geojson"),
+              joinPath(here, "../Resources/data/places.geojson"),
+              joinPath(currentFolder(), "data/places.geojson")] {
+        if fileExists(p) {
+            return p
+        }
+    }
+    ""
+}
+
+/// The offline place names as a styled point layer.
+public fn offlinePlaceNames(_ path: String) -> Result<cartography.Layer> {
+    if path == "" {
+        return Result.failure(error: Error("the place names file (data/places.geojson) isn't with the app"))
+    }
+    let text = try readText(path)
+    let layers = try cartography.readGeoJSON(text, name: offlinePlacesName())
+    if layers.isEmpty {
+        return Result.failure(error: Error("the place names file is empty"))
+    }
+    Result.ok(value: stylePlaces(layers[0]))
+}
+
+/// How the offline place names look: small dark dots with haloed names.
+public fn stylePlaces(_ l: cartography.Layer) -> cartography.Layer {
+    var out = l
+    out.name = offlinePlacesName()
+    out.style = cartography.Style()
+    out.style.symbol = cartography.Symbol(fill: cartography.rgb(60, 60, 60), stroke: cartography.rgb(255, 255, 255), strokeWidth: 0.8, size: 4)
+    out.labels = cartography.LabelStyle(enabled: true, field: "name", size: 11, color: cartography.rgb(30, 30, 30), halo: true,
+                                       placement: .right, distance: 3)
+    out
+}
+
+/// The highest Natural Earth scale rank (0: world cities … 10: small
+/// towns) that shows at a scale of 1:`denominator`.
+public fn placesRankFor(_ denominator: Float) -> Int {
+    if denominator > 150_000_000 { return 1 }
+    if denominator > 70_000_000 { return 2 }
+    if denominator > 35_000_000 { return 3 }
+    if denominator > 15_000_000 { return 4 }
+    if denominator > 8_000_000 { return 5 }
+    if denominator > 4_000_000 { return 6 }
+    if denominator > 2_000_000 { return 7 }
+    if denominator > 1_000_000 { return 8 }
+    10
+}
+
+/// Which features of a places layer show at a rank.
+public fn placesHidden(_ l: cartography.Layer, _ rank: Int) -> [Bool] {
+    if let c = l.columnIndex("rank") {
+        var out: [Bool] = []
+        for i in 0..l.geoms.count {
+            let r = l.columns[c].number(i)
+            out.append(r.isFinite && r > Float(rank))
+        }
+        return out
+    }
+    []
+}

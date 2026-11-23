@@ -17,8 +17,9 @@ struct FieldValue {
 }
 
 view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldValue],
-                onAddFiles: fn(), onImportCsv: fn()) {
+                onAddFiles: fn(), onImportCsv: fn(), onAddPlaces: fn(Bool)) {
     state dropBottom = false
+    state placesMenu = false
 
     VStack(spacing: 0, alignment: .leading) {
         VStack(spacing: 6, alignment: .leading) {
@@ -36,6 +37,31 @@ view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldVa
             Spacer()
             Icon(.plus).tooltip("Add layers from files…").onTap { onAddFiles() }
             Icon(.table).tooltip("Import points from a CSV…").onTap { onImportCsv() }
+            Icon(.font)
+                .tooltip("Add place names")
+                .onTap { placesMenu = true }
+                .popover(isPresented: placesMenu) {
+                    VStack(spacing: 8, alignment: .leading) {
+                        Text("Add place names").font(size: 13, weight: .semibold)
+                        Button("Online (Esri)") {
+                            placesMenu = false
+                            onAddPlaces(true)
+                        }
+                        Text("Detailed names and borders at every zoom; needs the internet.").font(size: 11).color(.secondary)
+                        Button("Offline (Natural Earth)") {
+                            placesMenu = false
+                            onAddPlaces(false)
+                        }
+                        Text("7,342 cities and towns, more as you zoom in; can be styled.").font(size: 11).color(.secondary)
+                        if core.basemapHasNames(ws.basemap) {
+                            Divider()
+                            Text("{ws.basemap} prints its own names. Pick a basemap marked “no names” or imagery to see only these.")
+                                .font(size: 11)
+                                .color(.orange)
+                        }
+                    }
+                    .frame(width: 260)
+                }
             Icon(.folderPlus).tooltip("New group").onTap {
                 let _name = ws.newGroup()
             }
