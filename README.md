@@ -38,7 +38,13 @@ on the [cartography](https://cartography-package.syncster.dev) package.
   or an existing point layer**.
 - **Styles:** one color, by value, or by range (natural breaks, equal
   intervals, quantiles, pretty breaks) with color ramps; outline, width,
-  size, marker, opacity, labels. Rasters: gray, ramp or hillshade.
+  size, marker, opacity. Rasters: gray, ramp or hillshade.
+- **Labels** (the style popover's Labels tab): a field, a generated **Id**
+  (1, 2, 3… in the layer's order, from any start; shown as "Id" when a
+  feature is clicked) or **custom text** mixing them (`{#}. {name}`);
+  size, color, bold, halo and its color, a box behind, placement around
+  points, offset, wrapping, turning along lines, only-if-it-fits for
+  areas, and the scale they show from.
 - **Projects:** `.smap` (JSON), kept up to date automatically once saved. Layers from files are saved by path;
   layers made in the app (CSV, search results) or changed are saved inside.
 - Export the map as a PNG.

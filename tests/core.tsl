@@ -343,3 +343,34 @@ test "the session keeps the map, its project file and its view" {
     let _x = deleteFile(file)
     let _y = deleteFile(ws.path)
 }
+
+test "labels from a template: fields, the generated Id, and text" {
+    let csv = (core.csvLayer(csvText, name: "Cities", nameField: "Name", lon: "Lon", lat: "Lat").value() ?? (cartography.Layer(), 0)).0
+    expect(core.labelTextsFor(csv, template: core.idTemplate(), idStart: 1) == ["1", "2"])
+    expect(core.labelTextsFor(csv, template: "\{#}. \{name} (\{POP})", idStart: 10) == ["10. Manila (1800000)", "11. Baguio (366000)"])
+    expect(core.labelTextsFor(csv, template: "\{nope} \{Name}", idStart: 1) == ["\{nope} Manila", "\{nope} Baguio"])
+    expect(core.labelTextsFor(csv, template: "Site \{#", idStart: 1) == ["Site \{#", "Site \{#"])
+    expect(core.usesId("P-\{#}") && !core.usesId("\{name}"))
+}
+
+test "made labels follow the features and survive a project" {
+    var ws = core.startWorkspace(basemap: "None")
+    let csv = (core.csvLayer(csvText, name: "Cities", nameField: "Name", lon: "Lon", lat: "Lat").value() ?? (cartography.Layer(), 0)).0
+    let id = ws.addLayer(csv)
+    ws.setLabelText(id, template: "P\{#}", idStart: 5)
+    let i = ws.indexOf(id) ?? 0
+    expect(ws.map.layers[i].labelTexts == ["P5", "P6"])
+    expect(ws.featureId(layer: i, row: 1) == 6)
+    // Points added: the texts are made again.
+    ws.map.layers[i].addFeature(cartography.pointGeometry(121.5, 13.0), values: [cartography.Value.text(value: "Lucena")])
+    ws.map.refresh(i)
+    ws.updateLabelTexts()
+    expect(ws.map.layers[i].labelTexts == ["P5", "P6", "P7"])
+    let back = (core.workspaceFromJson(core.projectJson(ws)).value() ?? (core.Workspace(), [])).0
+    expect(back.infos[0].labelTemplate == "P\{#}" && back.infos[0].idStart == 5)
+    expect(back.map.layers[0].labelTexts == ["P5", "P6", "P7"])
+    // Back to a field: no made texts.
+    ws.setLabelText(id, template: "", idStart: 1)
+    expect(ws.map.layers[i].labelTexts.isEmpty)
+    expect(ws.featureId(layer: i, row: 0) == nil)
+}

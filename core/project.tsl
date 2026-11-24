@@ -25,6 +25,10 @@ public struct SavedLayer {
     maxScale: Float = 0.0
     /// LayerInfo.role ("" or `placesRole()`).
     role: String = ""
+    /// Labels made by the app: the template ("" for the label field) and
+    /// the first generated Id.
+    labelTemplate: String = ""
+    idStart: Int = 1
     /// For a tile layer: its address and credit.
     tileUrl: String = ""
     attribution: String = ""
@@ -57,7 +61,8 @@ public fn projectJson(_ ws: Workspace) -> String {
         let l = ws.map.layers[i]
         var s = SavedLayer(name: l.name, group: info.group, shown: info.shown, opacity: l.opacity,
                            style: l.style, labels: l.labels, rasterStyle: l.rasterStyle,
-                           minScale: l.minScale, maxScale: l.maxScale, role: info.role)
+                           minScale: l.minScale, maxScale: l.maxScale, role: info.role,
+                           labelTemplate: info.labelTemplate, idStart: info.idStart)
         if l.kind == .tiles {
             s.tileUrl = l.urlTemplate
             s.attribution = l.attribution
@@ -169,6 +174,9 @@ public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Worksp
             ws.infos[i].group = s.group
             ws.infos[i].shown = s.shown
             ws.infos[i].role = s.role
+            ws.infos[i].labelTemplate = s.labelTemplate
+            ws.infos[i].idStart = s.idStart
+            ws.applyLabelTexts(i)
         }
     }
     // Groups named by layers but missing from the list.

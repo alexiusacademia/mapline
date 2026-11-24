@@ -30,6 +30,11 @@ public struct LayerInfo {
     shownRank: Int = -1
     /// Its place among the layers its file gives.
     part: Int = 0
+    /// Labels made by the app (see labels.tsl): "" for the label field
+    /// itself, or a template like "\{#}. \{name}".
+    labelTemplate: String = ""
+    /// The first generated Id.
+    idStart: Int = 1
 }
 
 /// A folder of layers.
@@ -506,6 +511,43 @@ public struct Workspace {
         false
     }
 
+    // ----- label texts -----
+
+    /// Sets how a layer's labels read: a template ("" for its label field).
+    fn setLabelText(_ id: Int, template: String, idStart: Int) {
+        if let i = indexOf(id) {
+            infos[i].labelTemplate = template
+            infos[i].idStart = idStart
+            applyLabelTexts(i)
+            dirty = true
+        }
+    }
+
+    /// Works out the layer's made label texts again.
+    fn applyLabelTexts(_ i: Int) {
+        let t = infos[i].labelTemplate
+        map.layers[i].labelTexts = if t == "" { emptyTexts() } else { labelTextsFor(map.layers[i], template: t, idStart: infos[i].idStart) }
+        map.version += 1
+    }
+
+    /// Makes the label texts again for layers whose features changed in
+    /// number (points added, rivers downloaded). Cheap otherwise.
+    fn updateLabelTexts() {
+        for i in 0..infos.count {
+            if infos[i].labelTemplate != "" && map.layers[i].labelTexts.count != map.layers[i].geoms.count {
+                applyLabelTexts(i)
+            }
+        }
+    }
+
+    /// The generated Id of a feature, if the layer's labels use it.
+    fn featureId(layer: Int, row: Int) -> Int? {
+        if layer >= 0 && layer < infos.count && usesId(infos[layer].labelTemplate) {
+            return infos[layer].idStart + row
+        }
+        nil
+    }
+
     /// The credit the map's own data needs: OpenStreetMap's for river
     /// names while they show (ODbL).
     fn updateCredit() {
@@ -606,5 +648,9 @@ public fn sizedLike(_ ws: Workspace, _ old: Workspace) -> Workspace {
 }
 
 fn emptyIds() -> [Int] {
+    []
+}
+
+fn emptyTexts() -> [String] {
     []
 }

@@ -234,6 +234,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     fn tick() {
         ws.updatePlaces()
         ws.updateCredit()
+        ws.updateLabelTexts()
         let key = "{ws.map.vp.centerX},{ws.map.vp.centerY},{ws.map.vp.scale},{ws.map.version}"
         if key != lastKey {
             lastKey = key
@@ -311,6 +312,9 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         if let h = hit {
             featureTitle = ws.map.layers[h.layer].name
             feature = ws.map.attributes(h).map { p in FieldValue(name: p.0, value: p.1) }
+            if let fid = ws.featureId(layer: h.layer, row: h.row) {
+                feature.insert(FieldValue(name: "Id", value: "{fid}"), at: 0)
+            }
         } else {
             featureTitle = ""
             feature = []

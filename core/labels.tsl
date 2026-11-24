@@ -1,0 +1,96 @@
+// SimpleMap core: label texts the app makes itself. A layer's label can
+// be a field (cartography's own labels), a generated Id (1, 2, 3… in the
+// layer's order, from a chosen start), or a template mixing both, like
+// "{#}. {name} ({population})". Made texts go in the layer's
+// `labelTexts`, which cartography draws instead of a field.
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+
+/// The template of the generated Id.
+public fn idTemplate() -> String {
+    "\{#}"
+}
+
+/// The template that shows one field.
+public fn fieldTemplate(_ field: String) -> String {
+    "\{" + field + "}"
+}
+
+// A piece of a template: literal text, a field's column (`column` ≥ 0), or
+// the Id (`column` -1 with `id`).
+struct LabelPart {
+    text: String = ""
+    column: Int = -2
+    id: Bool = false
+}
+
+// The template in pieces. {#} is the Id, {name} a field (whatever its
+// capitals); a {…} that names no field stays as written.
+fn labelParts(_ template: String, _ layer: cartography.Layer) -> [LabelPart] {
+    var parts: [LabelPart] = []
+    var literal = ""
+    let chars = template.characters
+    var i = 0
+    while i < chars.count {
+        if chars[i] == "\{" {
+            var j = i + 1
+            var name = ""
+            while j < chars.count && chars[j] != "}" {
+                name += chars[j]
+                j += 1
+            }
+            if j < chars.count {
+                let key = name.trim()
+                var part = LabelPart()
+                if key == "#" {
+                    part.id = true
+                } else {
+                    let lower = key.lowercase()
+                    part.column = layer.columns.firstIndex(where: { c in c.name.lowercase() == lower }) ?? -2
+                }
+                if part.id || part.column >= 0 {
+                    if literal != "" {
+                        parts.append(LabelPart(text: literal))
+                        literal = ""
+                    }
+                    parts.append(part)
+                    i = j + 1
+                    continue
+                }
+            }
+        }
+        literal += chars[i]
+        i += 1
+    }
+    if literal != "" {
+        parts.append(LabelPart(text: literal))
+    }
+    parts
+}
+
+/// Each feature's label from a template; Ids count from `idStart`.
+public fn labelTextsFor(_ layer: cartography.Layer, template: String, idStart: Int) -> [String] {
+    let parts = labelParts(template, layer)
+    var out: [String] = []
+    for row in 0..layer.geoms.count {
+        var t = ""
+        for p in parts {
+            if p.id {
+                t += "{idStart + row}"
+            } else if p.column >= 0 {
+                t += layer.columns[p.column].display(row)
+            } else {
+                t += p.text
+            }
+        }
+        out.append(t.trim())
+    }
+    out
+}
+
+/// Whether a template uses the generated Id.
+public fn usesId(_ template: String) -> Bool {
+    template.contains(idTemplate())
+}

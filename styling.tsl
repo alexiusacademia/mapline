@@ -1,7 +1,9 @@
 // SimpleMap: the style popover of a layer. Vector layers: one symbol for
 // all, a class per value of a field, or classes by a number field's
-// ranges; fill, outline, width, size and marker; opacity; labels from a
-// field. Rasters: gray, a color ramp or hillshade, and opacity. Tile
+// ranges; fill, outline, width, size and marker; opacity. Labels (their
+// own tab): a field, a generated Id or custom text mixing both; size,
+// color, bold, halo, a box, placement, offset, wrapping, turning along
+// lines, fitting inside areas, and the scale they show from. Rasters: gray, a color ramp or hillshade, and opacity. Tile
 // layers: opacity. Every change shows on the map at once.
 //
 // Author: Alexius Academia
@@ -22,9 +24,25 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
     state ramp = "Viridis"
     state mode = cartography.ClassMode.naturalBreaks
     state classes = 5
+    state tab = "symbol"
     state labelsOn = false
-    state labelField = ""
+    // A field's name, "@id" (the generated Id) or "@custom" (a template).
+    state labelSource = ""
+    state customText = ""
+    state idStart = 1
     state labelSize = 11.0
+    state labelColor: Color = .rgb(30, 30, 30)
+    state bold = false
+    state halo = true
+    state haloColor: Color = .rgb(255, 255, 255)
+    state box = false
+    state boxColor: Color = .rgb(255, 255, 255)
+    state placement = cartography.LabelPlacement.above
+    state offset = 0.0
+    state wrap = 0
+    state followLine = true
+    state fitInside = false
+    state showFrom = 0.0
     state look = cartography.RasterLook.gray
     state rasterRamp = "Terrain"
 
@@ -35,6 +53,13 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
 
     VStack(spacing: 10, alignment: .leading) {
         Text(layer.name).font(size: 14, weight: .semibold)
+        if layer.kind == .vector {
+            Picker(selection: tab) {
+                Text("Symbol").tag("symbol")
+                Text("Labels").tag("labels")
+            }
+        }
+        if tab == "symbol" || layer.kind != .vector {
         Grid(alignment: .leading) {
             if layer.kind == .vector {
                 GridRow {
@@ -143,22 +168,111 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
                 Slider(value: opacity, from: 0.05, to: 1, step: 0.05) { apply() }
             }
         }
-        if layer.kind == .vector && !fields.isEmpty {
-            Divider()
-            Toggle("Labels", isOn: labelsOn) { apply() }
+        }
+        if tab == "labels" && layer.kind == .vector {
+            Toggle("Show labels", isOn: labelsOn) { apply() }
             if labelsOn {
                 Grid(alignment: .leading) {
                     GridRow {
-                        Text("Field")
-                        Picker(selection: labelField, style: .menu, onChange: { apply() }) {
+                        Text("Text")
+                        Picker(selection: labelSource, style: .menu, onChange: { startSource() }) {
                             for f in fields {
                                 Text(f).tag(f)
                             }
+                            Text("Id (1, 2, 3…)").tag("@id")
+                            Text("Custom…").tag("@custom")
+                        }
+                    }
+                    if labelSource == "@custom" {
+                        GridRow {
+                            Text("")
+                            VStack(spacing: 2, alignment: .leading) {
+                                TextField("\{#}. \{name}", text: customText) { apply() }
+                                Text("\{field} for a field, \{#} for the Id").font(size: 10).color(.secondary)
+                            }
+                        }
+                    }
+                    if labelSource == "@id" || (labelSource == "@custom" && core.usesId(customText)) {
+                        GridRow {
+                            Text("Ids start at")
+                            Stepper(value: idStart, from: 0, to: 1000000) { apply() }
                         }
                     }
                     GridRow {
                         Text("Size")
-                        Stepper(value: labelSize, step: 1, from: 6, to: 36) { apply() }
+                        Stepper(value: labelSize, step: 1, from: 6, to: 48) { apply() }
+                    }
+                    GridRow {
+                        Text("Color")
+                        HStack {
+                            ColorPicker(color: labelColor) { apply() }
+                            Toggle("Bold", isOn: bold) { apply() }
+                        }
+                    }
+                    GridRow {
+                        Text("Halo")
+                        HStack {
+                            Toggle(isOn: halo) { apply() }
+                            if halo {
+                                ColorPicker(color: haloColor) { apply() }
+                            }
+                        }
+                    }
+                    GridRow {
+                        Text("Box behind")
+                        HStack {
+                            Toggle(isOn: box) { apply() }
+                            if box {
+                                ColorPicker(color: boxColor) { apply() }
+                            }
+                        }
+                    }
+                    if layer.geomKind == .point {
+                        GridRow {
+                            Text("Place")
+                            Picker(selection: placement, style: .menu, onChange: { apply() }) {
+                                Text("Above").tag(cartography.LabelPlacement.above)
+                                Text("Below").tag(cartography.LabelPlacement.below)
+                                Text("Left").tag(cartography.LabelPlacement.left)
+                                Text("Right").tag(cartography.LabelPlacement.right)
+                                Text("On the point").tag(cartography.LabelPlacement.center)
+                            }
+                        }
+                    }
+                    GridRow {
+                        Text("Offset")
+                        Stepper(value: offset, step: 1, from: -20, to: 40) { apply() }
+                    }
+                    GridRow {
+                        Text("Wrap after")
+                        HStack {
+                            Stepper(value: wrap, step: 5, from: 0, to: 80) { apply() }
+                            Text(if wrap == 0 { "never" } else { "characters" }).font(size: 11).color(.secondary)
+                        }
+                    }
+                    if layer.geomKind == .line {
+                        GridRow {
+                            Text("Along line")
+                            Toggle(isOn: followLine) { apply() }
+                        }
+                    }
+                    if layer.geomKind == .polygon {
+                        GridRow {
+                            Text("Only if it fits")
+                            Toggle(isOn: fitInside) { apply() }
+                        }
+                    }
+                    GridRow {
+                        Text("Show")
+                        Picker(selection: showFrom, style: .menu, onChange: { apply() }) {
+                            Text("At every scale").tag(0.0)
+                            Text("Closer than 1:10,000,000").tag(10000000.0)
+                            Text("Closer than 1:2,000,000").tag(2000000.0)
+                            Text("Closer than 1:500,000").tag(500000.0)
+                            Text("Closer than 1:100,000").tag(100000.0)
+                            Text("Closer than 1:25,000").tag(25000.0)
+                            Text("Closer than 1:5,000").tag(5000.0)
+                        }
                     }
                 }
             }
@@ -188,12 +302,43 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
                 classes = l.style.classes.count
             }
             labelsOn = l.labels.enabled
-            labelField = if l.labels.field != "" { l.labels.field } else { guessLabelField(fs) }
+            let info = ws.infos[at]
+            let named = if l.labels.field != "" && fs.contains(l.labels.field) { l.labels.field } else { guessLabelField(fs) }
+            if info.labelTemplate == "" {
+                labelSource = if named != "" { named } else { "@id" }
+            } else if info.labelTemplate == core.idTemplate() {
+                labelSource = "@id"
+            } else {
+                labelSource = "@custom"
+                customText = info.labelTemplate
+            }
+            if customText == "" {
+                customText = if named != "" { core.idTemplate() + ". " + core.fieldTemplate(named) } else { core.idTemplate() }
+            }
+            idStart = info.idStart
             labelSize = l.labels.size
+            labelColor = core.colorOf(l.labels.color)
+            bold = l.labels.bold
+            halo = l.labels.halo
+            haloColor = core.colorOf(l.labels.haloColor)
+            box = l.labels.background
+            boxColor = core.colorOf(l.labels.backgroundColor)
+            placement = l.labels.placement
+            offset = l.labels.distance
+            wrap = l.labels.wrap
+            followLine = l.labels.followLine
+            fitInside = l.labels.fitInside
+            showFrom = l.labels.minScale
             look = l.rasterStyle.look
             rasterRamp = l.rasterStyle.ramp
             loaded = true
         }
+    }
+
+    // A new kind of label text: shown at once.
+    fn startSource() {
+        labelsOn = true
+        apply()
     }
 
     // The layer's style from the editor's values.
@@ -239,9 +384,28 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
                         l.style.classes[k].symbol.stroke = sym.stroke
                     }
                 }
-                l.labels.enabled = labelsOn && labelField != ""
-                l.labels.field = labelField
+                let fieldSource = labelSource != "@id" && labelSource != "@custom"
+                l.labels.enabled = labelsOn && labelSource != ""
+                l.labels.field = if fieldSource { labelSource } else { "" }
                 l.labels.size = labelSize
+                l.labels.color = core.rgbaOf(labelColor)
+                l.labels.bold = bold
+                l.labels.halo = halo
+                l.labels.haloColor = core.rgbaOf(haloColor)
+                l.labels.background = box
+                // A box keeps its see-through look unless a color with its
+                // own opacity was picked.
+                var bc = core.rgbaOf(boxColor)
+                if bc.a >= 1.0 {
+                    bc.a = 0.85
+                }
+                l.labels.backgroundColor = bc
+                l.labels.placement = placement
+                l.labels.distance = offset
+                l.labels.wrap = wrap
+                l.labels.followLine = followLine
+                l.labels.fitInside = fitInside
+                l.labels.minScale = showFrom
             } else if l.kind == .raster {
                 if look == .ramp {
                     l.rasterStyle = cartography.rampRasterStyle(l, ramp: rasterRamp, band: l.rasterStyle.band)
@@ -251,6 +415,10 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
             }
             ws.map.layers[at] = l
             ws.map.refresh(at)
+            if l.kind == .vector {
+                let template = if labelSource == "@id" { core.idTemplate() } else if labelSource == "@custom" { customText } else { "" }
+                ws.setLabelText(id, template: template, idStart: idStart)
+            }
             ws.dirty = true
         }
     }
