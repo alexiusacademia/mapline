@@ -14,7 +14,7 @@
 
 ## 0.4 — more sources
 - [x] KMZ (KML and GPX were already read)
-- [ ] Your own tile URL or WMS as a basemap or a layer
+- [x] Your own tile URL or WMS as a basemap or a layer
 - [x] More OpenStreetMap names: roads, barangays and localities, mountains
 
 ## 1.0 — release

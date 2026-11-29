@@ -1,0 +1,138 @@
+// SimpleMap: the sheet that adds tiles of your own: an XYZ address, or a
+// WMS service's layers (asked of the service). They go on the map as a
+// layer, or are kept as a basemap of your own.
+//
+// Author: Alexius Academia
+// Date: 2026-11-29
+import cartography
+import "core"
+
+view TileSheet(ws: bind core.Workspace) {
+    state kind = "xyz"
+    state url = ""
+    state service = ""
+    state layers: [String] = []
+    state titles: [String] = []
+    state wmsLayer = ""
+    state asking = false
+    state note = ""
+    state name = ""
+    state credit = ""
+    state maxZoom = 19
+    state asBasemap = false
+
+    VStack(spacing: 12, alignment: .leading) {
+        Text("Add Tiles").font(size: 15, weight: .semibold)
+        Picker(selection: kind, style: .segmented) {
+            Text("XYZ tiles").tag("xyz")
+            Text("WMS").tag("wms")
+        }
+        .frame(width: 220)
+        Grid(spacing: 8) {
+            if kind == "xyz" {
+                GridRow {
+                    Text("Address").gridColumnAlignment(.trailing)
+                    TextField("https://…/\{z}/\{x}/\{y}.png", text: url).frame(width: 380)
+                }
+                GridRow {
+                    Text("Up to zoom")
+                    Stepper(value: maxZoom, from: 1, to: 22)
+                }
+            } else {
+                GridRow {
+                    Text("Service").gridColumnAlignment(.trailing)
+                    HStack {
+                        TextField("https://…/wms", text: service).frame(width: 290)
+                        Button(if asking { "Asking…" } else { "Get Layers" }) { askLayers() }
+                            .disabled(asking || service.trim() == "")
+                    }
+                }
+                if !layers.isEmpty {
+                    GridRow {
+                        Text("Layer")
+                        Picker(selection: wmsLayer, style: .menu) {
+                            for (k, l) in layers.enumerated() {
+                                Text(if titles[k] != "" && titles[k] != l { "{titles[k]} ({l})" } else { l }).tag(l)
+                            }
+                        }
+                        .frame(width: 380)
+                    }
+                }
+            }
+            GridRow {
+                Text("Name")
+                TextField("My tiles", text: name).frame(width: 380)
+            }
+            GridRow {
+                Text("Credit")
+                TextField("© who made the tiles", text: credit).frame(width: 380)
+            }
+            GridRow {
+                Text("")
+                Toggle("Keep as a basemap of my own", isOn: asBasemap)
+            }
+        }
+        if note != "" {
+            Text(note).font(size: 11).color(.orange)
+        }
+        Text("Use tiles you're allowed to: check the provider's terms.").font(size: 11).color(.secondary)
+        HStack {
+            Spacer()
+            Button("Cancel") { dismiss() }
+            Button(if asBasemap { "Add Basemap" } else { "Add Layer" }) { add() }
+                .disabled(address() == "")
+        }
+    }
+    .padding(16)
+    .frame(width: 520)
+
+    // The tiles' address, "" while there's none yet.
+    fn address() -> String {
+        if kind == "xyz" {
+            return url.trim()
+        }
+        if service.trim() == "" || wmsLayer == "" {
+            return ""
+        }
+        cartography.wmsTemplate(service: service, layers: wmsLayer)
+    }
+
+    fn askLayers() {
+        asking = true
+        note = ""
+        core.fetchWmsLayers(service) { found, problem in
+            asking = false
+            layers = found.map { p in p.0 }
+            titles = found.map { p in p.1 }
+            wmsLayer = layers.first ?? ""
+            note = if problem != "" { "Couldn't get the layers: {problem}" } else { "" }
+            if name == "" && !titles.isEmpty {
+                name = titles[0]
+            }
+        }
+    }
+
+    fn add() {
+        let a = address()
+        let problem = core.tileUrlProblem(a)
+        if problem != "" {
+            note = problem
+            return
+        }
+        var title = name.trim()
+        if title == "" {
+            title = if kind == "wms" { wmsLayer } else { "My tiles" }
+        }
+        let source = cartography.TileSource(name: title, url: a, maxZoom: if kind == "wms" { 22 } else { maxZoom }, attribution: credit.trim())
+        if asBasemap {
+            if let e = core.addCustomBasemap(source) {
+                note = "Couldn't keep the basemap: {e.message}"
+                return
+            }
+            ws.setBasemap(title)
+        } else {
+            let _id = ws.addLayer(cartography.tileLayer(source))
+        }
+        dismiss()
+    }
+}

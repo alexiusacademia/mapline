@@ -3,7 +3,7 @@ tessel = "0.24.1"
 [app]
 name = "SimpleMap"
 id = "dev.syncster.simplemap"
-version = "0.3.0"
+version = "0.4.0"
 description = "A simple map viewer: basemaps, layers from files and CSVs, styles and groups"
 author = "Alexius Academia"
 copyright = "© 2026 Alexius Academia"

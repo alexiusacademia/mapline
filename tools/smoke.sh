@@ -105,4 +105,16 @@ check "$OUT/6.log" 'Text "Distance ' "distance measured"
 check "$OUT/6.log" 'Text "Editing Points"' "point layer being edited"
 check "$OUT/6.log" 'Text "2 features"' "points added by clicking"
 
+# A basemap of your own, kept and offered after a restart.
+rm -rf "$SIMPLEMAP_DATA"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+menu \"File\" \"Add Tiles (XYZ or WMS)…\"; wait 0.3
+click \"https://…/{z}/{x}/{y}.png\"; type https://tile.openstreetmap.org/{z}/{x}/{y}.png
+click \"My tiles\"; type Mine
+click \"Keep as a basemap of my own\"; click \"Add Basemap\"; wait 2
+quit" ./build/simplemap > "$OUT/7.log" 2>&1 || true
+TESSEL_SCRIPT="size 1200 780; wait 1; tree" ./build/simplemap > "$OUT/8.log" 2>&1 || true
+check "$SIMPLEMAP_DATA/basemaps.json" '"name": "Mine"' "basemap of my own kept"
+check "$OUT/8.log" 'Text "Mine"' "basemap of my own chosen after a restart"
+
 [ $fail = 0 ] && echo "smoke: all passed" || { echo "smoke: failures"; exit 1; }

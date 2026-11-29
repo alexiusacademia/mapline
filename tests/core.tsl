@@ -515,3 +515,12 @@ test "distances and areas on the ellipsoid" {
     expect(core.measureText([0.0, 0.0], area: false) == "Click points along the way")
     expect(core.measureText([0.0, 0.0, 0.0, 1.0, 1.0, 1.0], area: false).contains("(2 legs)"))
 }
+
+test "tile addresses of your own are checked; WMS capabilities asked" {
+    expect(core.tileUrlProblem("https://tile.example.org/\{z}/\{x}/\{y}.png") == "")
+    expect(core.tileUrlProblem("https://example.org/wms?SERVICE=WMS&BBOX=\{bbox}") == "")
+    expect(core.tileUrlProblem("tile.example.org/\{z}/\{x}/\{y}.png").contains("https"))
+    expect(core.tileUrlProblem("https://tile.example.org/\{z}/\{x}.png").contains("\{y}"))
+    expect(core.wmsCapabilitiesUrl("https://example.org/wms") == "https://example.org/wms?SERVICE=WMS&REQUEST=GetCapabilities")
+    expect(core.wmsCapabilitiesUrl("https://example.org/ows?map=a") == "https://example.org/ows?map=a&SERVICE=WMS&REQUEST=GetCapabilities")
+}

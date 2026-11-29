@@ -29,6 +29,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     state csvText = ""
     state csvColumns = core.CsvColumns()
     state showAbout = false
+    state addingTiles = false
     state ticker = -1
     state lastKey = ""
     state stable = 0
@@ -171,6 +172,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             MenuDivider()
             MenuItem("Add Layers…", shortcut: "cmd+shift+a") { addFiles() }
             MenuItem("Import CSV Points…", shortcut: "cmd+shift+i") { importCsv() }
+            MenuItem("Add Tiles (XYZ or WMS)…") { addingTiles = true }
             MenuDivider()
             MenuItem("Export Map Image…", shortcut: "cmd+e") { exportImage() }
         }
@@ -189,6 +191,16 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             Menu("Basemap") {
                 for n in core.basemapNames() {
                     MenuItem(n, checked: ws.basemap == n) { ws.setBasemap(n) }
+                }
+                MenuDivider()
+                MenuItem("Add Your Own…") { addingTiles = true }
+                let mine = core.customBasemaps()
+                if !mine.isEmpty {
+                    Menu("Forget") {
+                        for b in mine {
+                            MenuItem(b.name) { forgetBasemap(b.name) }
+                        }
+                    }
                 }
             }
         }
@@ -225,6 +237,9 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         CsvSheet(ws: ws, path: csvPath, text: csvText, columns: csvColumns) { message in
             showNotice(message)
         }
+    }
+    .sheet(isPresented: addingTiles) {
+        TileSheet(ws: ws)
     }
     .sheet(isPresented: showAbout) {
         AboutSheet()
@@ -307,6 +322,15 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                     ws.zoomToAll()
                 }
                 showNotice("Added {path.fileName}")
+            }
+        }
+    }
+
+    fn forgetBasemap(_ name: String) {
+        if confirm("Forget the basemap “{name}”?", confirmLabel: "Forget") {
+            let _e = core.removeCustomBasemap(name)
+            if ws.basemap == name {
+                ws.setBasemap("OpenStreetMap")
             }
         }
     }
@@ -799,7 +823,7 @@ fn emptyPts() -> [Float] {
 view AboutSheet() {
     VStack(spacing: 8) {
         Text("SimpleMap").font(size: 20, weight: .bold)
-        Text("Version 0.3.0").color(.secondary)
+        Text("Version 0.4.0").color(.secondary)
         Text("A simple map viewer: basemaps, layers from files and CSVs, styles and groups.")
             .font(size: 12)
         Text("Alexius Academia")

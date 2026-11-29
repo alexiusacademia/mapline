@@ -46,6 +46,8 @@ public struct SavedProject {
     /// In the automatic session copy: the project file it mirrors, if any.
     projectPath: String = ""
     basemap: String = "None"
+    /// The basemap's tiles, for one of your own that another Mac lacks.
+    basemapSource: cartography.TileSource = cartography.TileSource()
     groups: [Group] = []
     /// Bottom-first, as the map draws them; the basemap isn't one.
     layers: [SavedLayer] = []
@@ -56,7 +58,8 @@ public struct SavedProject {
 
 /// The project's text.
 public fn projectJson(_ ws: Workspace) -> String {
-    var p = SavedProject(projectPath: ws.path, basemap: ws.basemap, groups: ws.groups,
+    let source = customBasemaps().first(where: { b in b.name == ws.basemap }) ?? cartography.TileSource()
+    var p = SavedProject(projectPath: ws.path, basemap: ws.basemap, basemapSource: source, groups: ws.groups,
                          centerX: ws.map.vp.centerX, centerY: ws.map.vp.centerY, scale: ws.map.vp.scale)
     for (i, info) in ws.infos.enumerated() {
         if info.basemap {
@@ -107,6 +110,10 @@ public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Worksp
         return Result.failure(error: Error("it isn't a SimpleMap project"))
     }
     var ws = Workspace()
+    if p.basemapSource.url != "" && basemapSources().first(where: { b in b.name == p.basemap }) == nil {
+        // A basemap of someone's own: kept here too.
+        let _e = addCustomBasemap(p.basemapSource)
+    }
     ws.setBasemap(p.basemap)
     ws.groups = p.groups
     var problems: [String] = []

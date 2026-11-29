@@ -1,0 +1,79 @@
+// SimpleMap core: tiles of your own. An XYZ tile address ({z}/{x}/{y}) or
+// a WMS service's layers, added as a layer of the list or kept as a
+// basemap of your own, offered with the others (in <data>/basemaps.json).
+//
+// Author: Alexius Academia
+// Date: 2026-11-29
+import cartography
+
+struct SavedBasemaps {
+    basemaps: [cartography.TileSource] = []
+}
+
+/// Where your own basemaps are kept.
+public fn basemapsFile() -> String {
+    joinPath(dataFolder(), "basemaps.json")
+}
+
+/// Your own basemaps.
+public fn customBasemaps() -> [cartography.TileSource] {
+    let file = basemapsFile()
+    if fileExists(file) {
+        if let text = readText(file).value() {
+            let r: Result<SavedBasemaps> = decodeJson(text)
+            if let saved = r.value() {
+                return saved.basemaps
+            }
+        }
+    }
+    []
+}
+
+/// Keeps a basemap of your own (replacing one of the same name).
+public fn addCustomBasemap(_ s: cartography.TileSource) -> Error? {
+    var all = customBasemaps().filter { b in b.name != s.name }
+    all.append(s)
+    writeText(path: basemapsFile(), text: toJson(SavedBasemaps(basemaps: all), pretty: true))
+}
+
+/// Forgets a basemap of your own.
+public fn removeCustomBasemap(_ name: String) -> Error? {
+    let all = customBasemaps().filter { b in b.name != name }
+    writeText(path: basemapsFile(), text: toJson(SavedBasemaps(basemaps: all), pretty: true))
+}
+
+/// Whether a tile address can be used: http(s), with {z}, {x} and {y}, or
+/// a WMS's {bbox}. Gives the problem, or "".
+public fn tileUrlProblem(_ url: String) -> String {
+    let u = url.trim()
+    if !(u.hasPrefix("https://") || u.hasPrefix("http://")) {
+        return "The address should start with https://"
+    }
+    if u.contains("\{bbox}") {
+        return ""
+    }
+    if !(u.contains("\{z}") && u.contains("\{x}") && (u.contains("\{y}") || u.contains("\{-y}"))) {
+        return "The address needs \{z}, \{x} and \{y} where a tile's numbers go"
+    }
+    ""
+}
+
+/// The GetCapabilities address of a WMS service.
+public fn wmsCapabilitiesUrl(_ service: String) -> String {
+    let base = service.trim()
+    let joiner = if base.contains("?") { if base.hasSuffix("?") || base.hasSuffix("&") { "" } else { "&" } } else { "?" }
+    base + joiner + "SERVICE=WMS&REQUEST=GetCapabilities"
+}
+
+/// Asks a WMS service for its layers: `done` gets (name, title) pairs, or
+/// the problem.
+public fn fetchWmsLayers(_ service: String, done: fn([(String, String)], String)) {
+    let _id = request(url: wmsCapabilitiesUrl(service), headers: ["User-Agent": userAgent()]) { r in
+        if !r.ok {
+            done([], if r.status == 0 { r.error } else { "the service answered {r.status}" })
+            return
+        }
+        let layers = cartography.wmsLayerNames(r.text)
+        done(layers, if layers.isEmpty { "the service lists no layers" } else { "" })
+    }
+}

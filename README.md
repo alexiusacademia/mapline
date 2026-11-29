@@ -64,6 +64,10 @@ on the [cartography](https://cartography-package.syncster.dev) package.
 - **Points by hand:** Layer → New Point Layer, or Edit Points on a point
   layer: click the map to add points (named in the table), or switch to
   Move or Delete.
+- **Tiles of your own** (File → Add Tiles, or View → Basemap → Add Your
+  Own…): an XYZ address (`https://…/{z}/{x}/{y}.png`) or a WMS service
+  (its layers are asked of it), added as a layer or kept as a basemap of
+  your own in `basemaps.json` (a project carries it to another Mac).
 - **Projects:** `.smap` (JSON), kept up to date automatically once saved. Layers from files are saved by path;
   layers made in the app (CSV, search results) or changed are saved inside.
 - Export the map as a PNG.

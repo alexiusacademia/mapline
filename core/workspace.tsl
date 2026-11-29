@@ -69,7 +69,7 @@ public fn basemapSources() -> [cartography.TileSource] {
     out.append(cartography.TileSource(name: "Esri Light Gray (no names)", url: esri + "Canvas/World_Light_Gray_Base/MapServer/tile/\{z}/\{y}/\{x}", maxZoom: 16, attribution: "Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community"))
     out.append(cartography.TileSource(name: "Esri Dark Gray (no names)", url: esri + "Canvas/World_Dark_Gray_Base/MapServer/tile/\{z}/\{y}/\{x}", maxZoom: 16, attribution: "Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community"))
     out.append(cartography.TileSource(name: "Esri Shaded Relief (no names)", url: esri + "World_Shaded_Relief/MapServer/tile/\{z}/\{y}/\{x}", maxZoom: 13, attribution: "Tiles © Esri — Source: Esri"))
-    out
+    out + customBasemaps()
 }
 
 /// The basemap choices: "None", then `basemapSources()`.
@@ -84,6 +84,9 @@ public fn basemapNames() -> [String] {
 /// Whether a basemap prints place names itself (so place-name layers
 /// would double them).
 public fn basemapHasNames(_ name: String) -> Bool {
+    if customBasemaps().first(where: { b in b.name == name }) != nil {
+        return false
+    }
     !(name == "None" || name.contains("(no names)") || name.contains("Imagery") || name.contains("Shaded Relief"))
 }
 
