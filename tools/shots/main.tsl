@@ -1,0 +1,91 @@
+// Makes the map projects the website's screenshots open: run by
+// tools/make_screenshots.sh as `tessel run tools/shots <out> <rivers.json>`
+// from the project folder. Each scene is a .smap in <out>; river names
+// for the river scene come from an Overpass answer saved beforehand.
+//
+// Author: Alexius Academia
+// Date: 2026-11-30
+import cartography
+import "../../core"
+
+fn read(_ path: String) -> cartography.Layer {
+    let layers = cartography.readLayers(path).valueOr([])
+    if layers.isEmpty {
+        print("can't read {path}")
+        exit(1)
+    }
+    layers[0]
+}
+
+fn framed(_ ws: core.Workspace, lon: Float, lat: Float, scale: Float) -> core.Workspace {
+    var w = ws
+    let (x, y) = w.map.crs.fromWGS84(lon, lat)
+    w.map.vp.centerX = x
+    w.map.vp.centerY = y
+    // Map units per point at that scale (Web Mercator metres, near the equator).
+    w.map.vp.scale = 1.0 / (scale * 0.0254 / 72.0 / cos(lat * pi / 180.0))
+    w
+}
+
+fn save(_ ws: core.Workspace, _ path: String) {
+    if let e = core.saveProject(ws, path) {
+        print("{path}: {e.message}")
+        exit(1)
+    }
+    print("wrote {path}")
+}
+
+fn main() {
+    let args = arguments()
+    let out = args[args.count - 2]
+    let overpass = args[args.count - 1]
+    let samples = joinPath(currentFolder(), "samples")
+
+    // 1. The Philippines: cities sized by population with Ids, offline place names.
+    var ph = core.startWorkspace(basemap: "Esri Light Gray (no names)")
+    let _p = ph.addPlaceNames(online: false)
+    var cities = read(joinPath(samples, "ph-cities.csv"))
+    cities.name = "Cities"
+    cities.style = cartography.graduatedStyle(layer: cities, field: "population", mode: .naturalBreaks, count: 4, ramp: "Plasma")
+    for k in 0..cities.style.classes.count {
+        cities.style.classes[k].symbol.size = 8.0 + Float(k) * 4.0
+        cities.style.classes[k].symbol.stroke = cartography.rgb(255, 255, 255)
+    }
+    cities.labels = cartography.LabelStyle(enabled: true, field: "name", size: 13, color: cartography.rgb(120, 20, 20), halo: true, bold: true, placement: .right, distance: 6)
+    let cid = ph.addLayer(cities, path: joinPath(samples, "ph-cities.csv"))
+    ph.setLabelText(cid, template: "\{#}. \{name}", idStart: 1)
+    let mine = ph.newGroup("My data")
+    ph.setGroup(cid, mine)
+    save(framed(ph, lon: 122.6, lat: 11.6, scale: 9000000.0), joinPath(out, "cities.smap"))
+
+    // 2. The world by continent, with rivers, a legend and a filter.
+    var world = core.startWorkspace(basemap: "None")
+    var countries = read(joinPath(samples, "countries.geojson"))
+    countries.name = "Countries"
+    countries.style = cartography.categorizedStyle(layer: countries, field: "CONTINENT", ramp: "")
+    for k in 0..countries.style.classes.count {
+        countries.style.classes[k].symbol.stroke = cartography.rgb(255, 255, 255)
+        countries.style.classes[k].symbol.strokeWidth = 0.6
+    }
+    countries.labels = cartography.LabelStyle(enabled: true, field: "NAME", size: 10, color: cartography.rgb(40, 40, 40), halo: true, fitInside: true)
+    let _c = world.addLayer(countries, path: joinPath(samples, "countries.geojson"))
+    var rivers = read(joinPath(samples, "rivers.geojson"))
+    rivers.name = "Rivers"
+    rivers.style.symbol = cartography.Symbol(stroke: cartography.rgb(40, 110, 200), strokeWidth: 1.4)
+    let _r = world.addLayer(rivers, path: joinPath(samples, "rivers.geojson"))
+    save(framed(world, lon: 20.0, lat: 15.0, scale: 120000000.0), joinPath(out, "world.smap"))
+
+    // 3. River names from OpenStreetMap over imagery, bending along the rivers.
+    var water = core.startWorkspace(basemap: "Esri Shaded Relief (no names)")
+    let text = readText(overpass).value() ?? ""
+    let parsed = core.parseWaterways(text).value() ?? cartography.Layer()
+    let file = core.riversFile()
+    let _gone = deleteFile(file)
+    let _a = water.addOsm(core.riversKind(), parsed, file: file)
+    let _o = water.addPlaceNames(online: false)
+    save(framed(water, lon: 120.70, lat: 15.00, scale: 120000.0), joinPath(out, "rivers.smap"))
+
+    // 4. Measuring around Manila Bay on OpenStreetMap.
+    var bay = core.startWorkspace(basemap: "OpenStreetMap")
+    save(framed(bay, lon: 120.85, lat: 14.55, scale: 600000.0), joinPath(out, "measure.smap"))
+}

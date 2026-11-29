@@ -1,0 +1,71 @@
+<!doctype html>
+<!--
+  SimpleMap's privacy page.
+
+  Author: Alexius Academia
+  Date: 2026-11-30
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="author" content="Alexius Academia">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SimpleMap privacy</title>
+  <meta name="description" content="What SimpleMap sends over the internet, and to whom.">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap bar">
+      <a class="brand" href="index.html">
+        <img src="assets/icon.png" alt="" width="32" height="32">
+        <span>SimpleMap</span>
+      </a>
+      <nav>
+        <a href="index.html#features">Features</a>
+        <a class="pill" href="index.html#download">Download</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="privacy">
+      <div class="wrap narrow">
+        <h1>Privacy</h1>
+        <p>SimpleMap has no account, collects nothing about you, and sends nothing to its author. Your files, maps and projects stay on your computer. It asks the internet only for what the map needs, and only from the services below.</p>
+
+        <h2>What the app asks of whom</h2>
+        <table>
+          <tr><th>When</th><th>Asked of</th><th>What's sent</th></tr>
+          <tr><td>A basemap or online place names show</td><td>The basemap's provider: OpenStreetMap, OpenTopoMap, Esri, USGS, or a tile address you gave</td><td>Requests for map tiles of the area in view</td></tr>
+          <tr><td>You search for a place</td><td>OpenStreetMap's Nominatim</td><td>The words you searched for</td></tr>
+          <tr><td>You download river, road, locality or mountain names</td><td>OpenStreetMap's Overpass API (overpass-api.de, or maps.mail.ru if it's busy)</td><td>The box of the area in view</td></tr>
+          <tr><td>You add tiles from a WMS service</td><td>That service</td><td>A request for its list of layers, then for tiles</td></tr>
+        </table>
+        <p>These services see your computer's internet address, as with any web request, and their own privacy terms apply. Tiles are kept on your computer for a while so they aren't asked for again.</p>
+
+        <h2>What stays on your computer</h2>
+        <ul>
+          <li>The map as you left it, kept automatically in SimpleMap's folder (on macOS, <code>~/Library/Application Support/SimpleMap</code>).</li>
+          <li>Downloaded names from OpenStreetMap, and basemaps of your own, in the same folder.</li>
+          <li>Projects you save, wherever you save them.</li>
+        </ul>
+
+        <h2>This website</h2>
+        <p>This site has no cookies, no analytics and no ads. It's served by Netlify, which keeps the usual server logs.</p>
+
+        <h2>Questions</h2>
+        <p>Write to <a href="mailto:admin@syncster.dev">admin@syncster.dev</a>.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot">
+      <span>© 2026 <a href="https://syncster.dev" rel="author">Alexius Academia</a> · <a href="https://syncster.dev">syncster.dev</a></span>
+      <span><a href="index.html">SimpleMap</a></span>
+    </div>
+  </footer>
+</body>
+</html>

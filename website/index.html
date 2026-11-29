@@ -1,0 +1,237 @@
+<!doctype html>
+<!--
+  SimpleMap's website. A static page: no build step, no dependencies.
+  Netlify deploys it whenever main is pushed. The download cards are
+  filled from downloads.json.
+
+  Author: Alexius Academia
+  Date: 2026-11-30
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="author" content="Alexius Academia">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SimpleMap</title>
+  <meta name="description" content="SimpleMap is a simple map viewer for the desktop: layers in a pane, the map beside it. Open GeoJSON, shapefiles, KML, GPX and CSVs of coordinates, style and label them, add place, river and road names, measure, filter, and keep every change.">
+  <meta property="og:title" content="SimpleMap — a simple map viewer">
+  <meta property="og:description" content="Layers in a pane, the map beside it. Open your files and CSVs, style and label them, add names from OpenStreetMap, measure, and every change is kept.">
+  <meta property="og:image" content="assets/screenshots/cities.jpg">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap bar">
+      <a class="brand" href="#">
+        <img src="assets/icon.png" alt="" width="32" height="32">
+        <span>SimpleMap</span>
+      </a>
+      <nav>
+        <a href="#features">Features</a>
+        <a href="#tour">Tour</a>
+        <a href="#files">Files</a>
+        <a href="#limits">Limits</a>
+        <a class="pill" href="#download">Download</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <img class="hero-icon" src="assets/icon.png" alt="SimpleMap's icon: stacked map layers with a red pin" width="112" height="112">
+        <h1>Your places on a map, simply.</h1>
+        <p class="lead">
+          SimpleMap puts your layers in a pane and the map beside them. Drop in a shapefile,
+          a GeoJSON or a CSV of names and coordinates, color and label it, add place, river and
+          road names, measure a distance or an area, and close the app: everything is just as
+          you left it next time.
+        </p>
+        <div class="actions">
+          <a class="button primary" href="#download">Download</a>
+          <a class="button" href="#tour">See it at work</a>
+        </div>
+        <figure class="hero-shot">
+          <img src="assets/screenshots/cities.jpg" width="1600" height="1040"
+               alt="SimpleMap showing Philippine cities colored and sized by population, labeled 1. Manila, 3. Cebu City and so on with generated Ids, over a gray basemap with offline place names, and the cities' attribute table under the map">
+        </figure>
+      </div>
+    </section>
+
+    <section class="band" id="features">
+      <div class="wrap">
+        <h2>What it does</h2>
+        <p class="sub">A map viewer that stays out of the way: no projects to set up, no servers to run.</p>
+        <div class="grid">
+          <article>
+            <h3>Layers in a pane</h3>
+            <p>Show and hide each layer, drag to reorder, fold layers into groups that hide and move as one. Pick a basemap: OpenStreetMap, OpenTopoMap, Esri imagery and maps, USGS, or none.</p>
+          </article>
+          <article>
+            <h3>CSVs of coordinates</h3>
+            <p>A CSV of name, longitude and latitude becomes a layer, or joins an existing one. Decimal degrees or degrees, minutes and seconds (15°05'32.4"N); the columns are guessed.</p>
+          </article>
+          <article>
+            <h3>Styles and labels</h3>
+            <p>One color, colors by value, or classes by range with color ramps. Labels from any field, a generated Id, or your own text like <code>{#}. {name}</code>, with halos, boxes and placement.</p>
+          </article>
+          <article>
+            <h3>Names when you want them</h3>
+            <p>Place names as a layer you switch on and off: online from Esri, or 7,342 cities and towns built into the app. River, road, barangay and mountain names download from OpenStreetMap for the area in view.</p>
+          </article>
+          <article>
+            <h3>Look into your data</h3>
+            <p>An attribute table under the map, sorted by any column, edited in place. Filters that show only what passes a test. Click a feature to see its fields.</p>
+          </article>
+          <article>
+            <h3>Measure and sketch</h3>
+            <p>Distances and areas on the ellipsoid, right at any scale. Add, move and delete points by clicking the map, and export any layer with its Ids and labels.</p>
+          </article>
+          <article>
+            <h3>Nothing to save</h3>
+            <p>Every change is kept a second after you make it, and the app opens as you left it. Undo and redo step through your changes; a map can also be saved as a project to share.</p>
+          </article>
+          <article>
+            <h3>Your own tiles</h3>
+            <p>Any XYZ tile address or WMS service, as a layer or as a basemap of your own, kept for next time.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="tour" id="tour">
+      <div class="wrap">
+        <h2>A tour</h2>
+        <div class="step">
+          <div class="words">
+            <span class="num">1</span>
+            <h3>Bring in a CSV</h3>
+            <p>Import CSV… reads a list of places. SimpleMap guesses which columns hold the name, longitude and latitude; change them if it guessed wrong, and choose a new layer or one already on the map.</p>
+          </div>
+          <img src="assets/screenshots/csv.jpg" width="1600" height="1040" loading="lazy"
+               alt="The Import points from a CSV sheet over a map of Manila Bay: Name, Longitude and Latitude columns picked, a new layer called ph-cities">
+        </div>
+        <div class="step flip">
+          <div class="words">
+            <span class="num">2</span>
+            <h3>Color it by what it holds</h3>
+            <p>The palette button styles a layer: countries by continent here, with a legend on the map. The Labels tab picks the text, size, color, halo and where labels show.</p>
+          </div>
+          <img src="assets/screenshots/style.jpg" width="1600" height="1040" loading="lazy"
+               alt="A world map with countries colored by continent and the style popover open on its Labels tab: show labels on, text from NAME, size 10, halo, only if it fits">
+        </div>
+        <div class="step">
+          <div class="words">
+            <span class="num">3</span>
+            <h3>Read the map with a legend</h3>
+            <p>View → Legend explains every layer's colors; a north arrow and the scale bar are a click away, and File → Export Map Image saves what you see as a picture.</p>
+          </div>
+          <img src="assets/screenshots/world.jpg" width="1600" height="1040" loading="lazy"
+               alt="The world colored by continent with rivers in blue, and a legend listing Africa, Antarctica, Asia, Europe, North America, Oceania and South America">
+        </div>
+        <div class="step flip">
+          <div class="words">
+            <span class="num">4</span>
+            <h3>Name the rivers</h3>
+            <p>Zoom in and download the names of rivers and creeks in view from OpenStreetMap. They're kept on your computer, work offline after, and their names bend along each river.</p>
+          </div>
+          <img src="assets/screenshots/rivers.jpg" width="1600" height="1040" loading="lazy"
+               alt="Rivers and creeks of Pampanga over shaded relief, with their names following the rivers: Pasig-Potrero River, Pampanga River, Bambang Creek, Nasi River">
+        </div>
+        <div class="step">
+          <div class="words">
+            <span class="num">5</span>
+            <h3>Measure</h3>
+            <p>Click along a way for its distance, or around an area for its size and perimeter. Measurements follow the earth's shape, so they're right whether you measure a lot or a province.</p>
+          </div>
+          <img src="assets/screenshots/measure.jpg" width="1600" height="1040" loading="lazy"
+               alt="An area measured around Manila Bay on OpenStreetMap: Area 2,937 km², perimeter 209.5 km">
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="files">
+      <div class="wrap">
+        <h2>Files it opens</h2>
+        <p class="sub">Drop them on the window or use Add Layers…. Layers keep their own coordinate system and are drawn in Web Mercator.</p>
+        <ul class="examples">
+          <li><strong>Vector data</strong>GeoJSON, Shapefile, GeoPackage, KML and KMZ, GPX, WKT</li>
+          <li><strong>Tables</strong>CSV and TSV with coordinate columns, in decimal degrees or degrees, minutes and seconds</li>
+          <li><strong>Rasters</strong>GeoTIFF, ASCII grids and SRTM elevation tiles, in gray, a color ramp or hillshade</li>
+          <li><strong>Exports</strong>Any layer to GeoJSON, Shapefile, GeoPackage, CSV, KML, GPX or WKT; the map to a PNG</li>
+          <li><strong>Projects</strong><code>.smap</code> files that keep the layers, groups, styles, filters and the view</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="limits" id="limits">
+      <div class="wrap narrow">
+        <h2>What it doesn't do</h2>
+        <p class="sub">SimpleMap is a viewer with a few handy tools, not a full GIS.</p>
+        <ul>
+          <li>No editing of lines and areas: points can be added, moved and deleted; other shapes come from files.</li>
+          <li>No analysis tools such as buffers, overlays or joins.</li>
+          <li>The map is drawn in Web Mercator only.</li>
+          <li>Basemaps, online place names, search and OpenStreetMap downloads need the internet; downloads cover a limited area at a time, to go easy on OpenStreetMap's servers.</li>
+        </ul>
+        <p class="note">Map data © OpenStreetMap contributors and the basemap providers; place search by Nominatim; offline place names from Natural Earth.</p>
+      </div>
+    </section>
+
+    <section class="downloads band" id="download">
+      <div class="wrap">
+        <h2>Download</h2>
+        <p class="sub" id="version-line">SimpleMap runs on macOS and Windows.</p>
+        <div class="cards" id="cards">
+          <!-- Filled by the script below from downloads.json -->
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot">
+      <span>© 2026 <a href="https://syncster.dev" rel="author">Alexius Academia</a> · <a href="mailto:admin@syncster.dev">admin@syncster.dev</a> · <a href="https://syncster.dev">syncster.dev</a></span>
+      <span><a href="privacy.html">Privacy</a> · Written in <a href="https://tessel-lang.syncster.dev">Tessel</a> with <a href="https://cartography-package.syncster.dev">cartography</a></span>
+    </div>
+  </footer>
+
+  <script>
+    // The download cards. downloads.json is the release feed: for each
+    // platform its newest version and link; a platform without one says so.
+    const platforms = [
+      { key: 'macos', name: 'macOS', hint: 'Apple silicon' },
+      { key: 'windows', name: 'Windows', hint: '64-bit' },
+    ]
+
+    function render(data) {
+      const cards = document.getElementById('cards')
+      cards.innerHTML = ''
+      for (const p of platforms) {
+        const link = data[p.key] || {}
+        const url = link.url
+        const card = document.createElement(url ? 'a' : 'div')
+        card.className = 'card' + (url ? '' : ' pending')
+        if (url) card.href = url
+        const title = document.createElement('strong')
+        title.textContent = p.name
+        const hint = document.createElement('span')
+        hint.textContent = url ? p.hint + ' · ' + (link.size / 1048576).toFixed(1) + ' MB' : 'Not published yet'
+        card.append(title, hint)
+        cards.append(card)
+      }
+      const version = (data.macos || data.windows || {}).version
+      if (version) {
+        document.getElementById('version-line').textContent = 'Version ' + version + '. SimpleMap runs on macOS and Windows.'
+      }
+    }
+
+    render({})
+    fetch('downloads.json')
+      .then(r => r.ok ? r.json() : {})
+      .then(render)
+      .catch(() => {})
+  </script>
+</body>
+</html>
