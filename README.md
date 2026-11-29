@@ -2,6 +2,8 @@
 
 A simple map viewer for macOS, written in [Tessel](https://tessel.syncster.dev)
 on the [cartography](https://cartography-package.syncster.dev) package.
+Website: https://simplemap.syncster.dev (`website/`, deployed by Netlify on
+every push to main).
 
 - **Layers pane (left):** basemap picker (OpenStreetMap, OpenTopoMap, Esri,
   USGS, or none); layers top-first, each with show/hide, a swatch, a style
