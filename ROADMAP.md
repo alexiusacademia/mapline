@@ -18,8 +18,8 @@
 - [x] More OpenStreetMap names: roads, barangays and localities, mountains
 
 ## 1.0 — release
-- [ ] Icon
-- [ ] Signed macOS build, Windows build
+- [x] Icon (tools/make_icon.tsl); offline place names compiled in, so packages need no data folder
+- [ ] Signed and notarized macOS build (unsigned bundle builds); Windows installer (builds, unsigned)
 - [ ] simplemap.syncster.dev, install stats
 
 Needs cartography 0.2.0 published (it's a path dependency on ../cartography until then).

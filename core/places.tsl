@@ -28,33 +28,17 @@ public fn onlinePlaceNames() -> cartography.Layer {
                          name: onlinePlacesName(), attribution: "Labels © Esri", maxZoom: 19)
 }
 
-/// The places file that comes with the app: next to the app or its
-/// source (data/places.geojson), or one folder up (a build folder), or in
-/// a macOS bundle's Resources.
+/// Where the offline place names come from: compiled into the app (see
+/// placesdata.tsl), so this is only a name for projects.
 public fn placesFile() -> String {
-    let here = appFolder()
-    for p in [joinPath(here, "data/places.geojson"),
-              joinPath(here, "../data/places.geojson"),
-              joinPath(here, "../Resources/data/places.geojson"),
-              joinPath(currentFolder(), "data/places.geojson")] {
-        if fileExists(p) {
-            return p
-        }
-    }
-    ""
+    "places"
 }
 
-/// The offline place names as a styled point layer.
+/// The offline place names as a styled point layer (`path` is kept for
+/// older callers; the names are always the ones compiled in).
 public fn offlinePlaceNames(_ path: String) -> Result<cartography.Layer> {
-    if path == "" {
-        return Result.failure(error: Error("the place names file (data/places.geojson) isn't with the app"))
-    }
-    let text = try readText(path)
-    let layers = try cartography.readGeoJSON(text, name: offlinePlacesName())
-    if layers.isEmpty {
-        return Result.failure(error: Error("the place names file is empty"))
-    }
-    Result.ok(value: stylePlaces(layers[0]))
+    let layer = try cartography.readCSV(placesCsv(), name: offlinePlacesName(), x: "lon", y: "lat")
+    Result.ok(value: stylePlaces(layer))
 }
 
 /// How the offline place names look: small dark dots with haloed names.

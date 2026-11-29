@@ -12,11 +12,12 @@ on the [cartography](https://cartography-package.syncster.dev) package.
 - **Place names:** the T button (or Layer → Add Place Names) adds them as
   a layer you switch on and off like any other: **online** (Esri's
   transparent label tiles: detailed, needs the internet) or **offline**
-  (Natural Earth's 7,342 cities and towns in `data/places.geojson`, more
+  (Natural Earth's 7,342 cities and towns, compiled into the app, more
   as you zoom in, styled like any layer). Use them over a basemap without
   names: Esri Light Gray, Dark Gray or Shaded Relief (no names), or
-  imagery. `tools/places` rebuilds the file from Natural Earth's
-  `ne_10m_populated_places_simple` shapefile.
+  imagery. `tools/places` rebuilds `data/places.geojson` from Natural
+  Earth's `ne_10m_populated_places_simple` shapefile, and
+  `python3 tools/places/embed.py` turns it into `core/placesdata.tsl`.
 - **Names from OpenStreetMap:** the T button (or Layer → Names from
   OpenStreetMap) downloads names for the area in view: **river and creek
   names**, **road names**, **barangay and locality names**, and **mountain
@@ -71,6 +72,14 @@ on the [cartography](https://cartography-package.syncster.dev) package.
 - **Projects:** `.smap` (JSON), kept up to date automatically once saved. Layers from files are saved by path;
   layers made in the app (CSV, search results) or changed are saved inside.
 - Export the map as a PNG.
+
+## Packages
+
+```sh
+tessel run tools/make_icon.tsl                      # icon.png
+tessel build . --bundle -o build/dist/simplemap      # build/dist/SimpleMap.app
+tessel build . --windows --bundle -o build/dist/simplemap   # build/dist/SimpleMap Setup.exe
+```
 
 ## Build and test
 

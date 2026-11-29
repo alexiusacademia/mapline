@@ -1,0 +1,65 @@
+// Draws SimpleMap's icon: three map layers stacked like sheets, the top
+// one with a river and a road, and a pin on it. Run from the project
+// folder with `tessel run tools/make_icon.tsl`; it writes icon.png, which
+// `tessel build --bundle` makes the app's icon.
+//
+// Author: Alexius Academia
+// Date: 2026-11-29
+
+// A layer sheet: a rhombus seen from above at an angle, centred at (cx, cy).
+fn sheet(_ g: Graphics, _ cx: Float, _ cy: Float) {
+    g.beginPath()
+    g.moveTo(cx, cy - 150)
+    g.lineTo(cx + 300, cy)
+    g.lineTo(cx, cy + 150)
+    g.lineTo(cx - 300, cy)
+    g.closePath()
+}
+
+fn main() {
+    let ok = renderImage(path: "icon.png", width: 1024, height: 1024) { g in
+        // The tile, with the margin macOS icons leave around them.
+        g.beginPath()
+        g.rect(x: 100, y: 100, width: 824, height: 824, radius: 185)
+        g.fillLinear(x1: 0, y1: 100, x2: 0, y2: 924, colors: [.rgb(46, 160, 120), .rgb(20, 90, 110)])
+
+        // The two lower layers.
+        sheet(g, 512, 690)
+        g.fill(.rgba(255, 255, 255, 0.30))
+        sheet(g, 512, 600)
+        g.fill(.rgba(255, 255, 255, 0.50))
+
+        // The top layer: land, a river and a road.
+        sheet(g, 512, 505)
+        g.fill(.rgb(244, 241, 230))
+        g.save()
+        sheet(g, 512, 505)
+        g.clipPath()
+        g.beginPath()
+        g.moveTo(250, 420)
+        g.curveTo(380, 470, 420, 560, 560, 560)
+        g.curveTo(680, 560, 720, 500, 800, 530)
+        g.stroke(.rgb(70, 140, 215), width: 26)
+        g.beginPath()
+        g.moveTo(380, 640)
+        g.lineTo(640, 380)
+        g.stroke(.rgb(235, 170, 60), width: 16)
+        g.restore()
+        sheet(g, 512, 505)
+        g.stroke(.rgba(20, 70, 80, 0.5), width: 4)
+
+        // The pin.
+        g.beginPath()
+        g.moveTo(560, 470)
+        g.curveTo(500, 400, 465, 360, 465, 310)
+        g.arc(x: 560, y: 310, radius: 95, from: 3.14159, to: 6.28318)
+        g.curveTo(655, 360, 620, 400, 560, 470)
+        g.closePath()
+        g.fill(.rgb(220, 60, 50))
+        g.stroke(.rgb(255, 255, 255), width: 8)
+        g.beginPath()
+        g.circle(x: 560, y: 310, radius: 36)
+        g.fill(.white)
+    }
+    print("icon.png: {ok}")
+}
