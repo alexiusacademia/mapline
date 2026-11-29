@@ -23,7 +23,7 @@ public struct SavedLayer {
     rasterStyle: cartography.RasterStyle = cartography.RasterStyle()
     minScale: Float = 0.0
     maxScale: Float = 0.0
-    /// LayerInfo.role ("" or `placesRole()`).
+    /// LayerInfo.role ("", `placesRole()` or an OpenStreetMap kind's).
     role: String = ""
     /// Labels made by the app: the template ("" for the label field) and
     /// the first generated Id.
@@ -71,9 +71,9 @@ public fn projectJson(_ ws: Workspace) -> String {
         } else if info.role == placesRole() {
             // Found again from the app's own file when opened.
             s.path = "places"
-        } else if info.role == riversRole() {
+        } else if isOsmRole(info.role) {
             // Found again from what this Mac keeps of the downloads.
-            s.path = "rivers"
+            s.path = info.role
         } else if info.path != "" && !l.modified && fileExists(info.path) {
             s.path = info.path
             s.part = info.part
@@ -110,12 +110,12 @@ public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Worksp
         var from = ""
         if s.tileUrl != "" {
             layer = cartography.xyzLayer(url: s.tileUrl, name: s.name, attribution: s.attribution, minZoom: s.minZoom, maxZoom: s.maxZoom)
-        } else if s.role == riversRole() {
-            if let l = keptRivers(riversFile()) {
+        } else if let k = osmKind(s.role) {
+            if let l = keptOsm(k, osmFile(k)) {
                 layer = l
-                from = riversFile()
+                from = osmFile(k)
             } else {
-                problems.append("{s.name}: the downloaded river names aren't on this Mac; download them again")
+                problems.append("{s.name}: the downloaded names aren't on this Mac; download them again")
                 continue
             }
         } else if s.role == placesRole() {
@@ -207,7 +207,7 @@ public fn openProject(_ path: String) -> Result<(Workspace, [String])> {
 
 /// The files SimpleMap opens as layers.
 public fn layerFileTypes() -> [String] {
-    ["geojson", "json", "shp", "gpkg", "kml", "gpx", "csv", "tsv", "wkt", "tif", "tiff", "asc", "hgt"]
+    ["geojson", "json", "shp", "gpkg", "kml", "kmz", "gpx", "csv", "tsv", "wkt", "tif", "tiff", "asc", "hgt"]
 }
 
 // ----- the automatic session -----

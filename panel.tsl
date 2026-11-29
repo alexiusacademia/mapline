@@ -10,6 +10,14 @@
 import cartography
 import "core"
 
+/// What the pane can ask of OpenStreetMap name layers, by role.
+struct OsmActions {
+    download: fn(String)
+    show: fn(String)
+    removeInView: fn(String)
+    forget: fn(String)
+}
+
 /// One attribute of the clicked feature.
 struct FieldValue {
     name: String
@@ -17,8 +25,7 @@ struct FieldValue {
 }
 
 view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldValue],
-                onAddFiles: fn(), onImportCsv: fn(), onAddPlaces: fn(Bool),
-                onDownloadRivers: fn(), onShowRivers: fn()) {
+                onAddFiles: fn(), onImportCsv: fn(), onAddPlaces: fn(Bool), osm: OsmActions) {
     state dropBottom = false
     state placesMenu = false
 
@@ -55,18 +62,24 @@ view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldVa
                         }
                         Text("7,342 cities and towns, more as you zoom in; can be styled.").font(size: 11).color(.secondary)
                         Divider()
-                        Text("River and creek names").font(size: 13, weight: .semibold)
-                        Button("Download for This View") {
-                            placesMenu = false
-                            onDownloadRivers()
-                        }
-                        if ws.riversId() == nil && fileExists(core.riversFile()) {
-                            Button("Show Downloaded") {
-                                placesMenu = false
-                                onShowRivers()
+                        Text("Names from OpenStreetMap").font(size: 13, weight: .semibold)
+                        for k in core.osmKinds() {
+                            HStack(spacing: 6) {
+                                Text(k.title).font(size: 12)
+                                Spacer()
+                                Button("Download") {
+                                    placesMenu = false
+                                    osm.download(k.role)
+                                }
+                                if ws.roleId(k.role) == nil && fileExists(core.osmFile(k)) {
+                                    Button("Show") {
+                                        placesMenu = false
+                                        osm.show(k.role)
+                                    }
+                                }
                             }
                         }
-                        Text("From OpenStreetMap, for the area in view; kept on this Mac, and each download adds to them.").font(size: 11).color(.secondary)
+                        Text("For the area in view; kept on this Mac, and each download adds to them.").font(size: 11).color(.secondary)
                         if core.basemapHasNames(ws.basemap) {
                             Divider()
                             Text("{ws.basemap} prints its own names. Pick a basemap marked “no names” or imagery to see only these.")
@@ -74,7 +87,7 @@ view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldVa
                                 .color(.orange)
                         }
                     }
-                    .frame(width: 260)
+                    .frame(width: 300)
                 }
             Icon(.folderPlus).tooltip("New group").onTap {
                 let _name = ws.newGroup()
@@ -93,7 +106,7 @@ view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldVa
                 for node in nodes {
                     match node {
                         .group(name) -> GroupRow(ws: ws, name: name).id("g:{name}")
-                        .layer(id) -> LayerRow(ws: ws, id: id, indent: ws.groupOf(id) != "", onDownloadRivers: onDownloadRivers).id("l:{id}")
+                        .layer(id) -> LayerRow(ws: ws, id: id, indent: ws.groupOf(id) != "", osm: osm).id("l:{id}")
                     }
                 }
                 // Dropping below the last row: to the bottom, out of groups.
@@ -173,7 +186,7 @@ view LayerSwatch(layer: cartography.Layer) {
     .frame(width: 16, height: 16)
 }
 
-view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool, onDownloadRivers: fn()) {
+view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool, osm: OsmActions) {
     state targeted = false
     state styling = false
     state renaming = false
@@ -214,9 +227,15 @@ view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool, onDownloadRivers: 
     .contextMenu {
         MenuItem("Zoom to Layer") { ws.zoomTo(id) }
             .disabled(layer.kind == .tiles)
-        MenuItem("Download More for This View") { onDownloadRivers() }
-            .hidden(ws.infos[i].role != core.riversRole())
+        if core.isOsmRole(ws.infos[i].role) {
+            MenuItem("Download More for This View") { osm.download(ws.infos[i].role) }
+            MenuItem("Remove Names in This View") { osm.removeInView(ws.infos[i].role) }
+            MenuItem("Forget All Downloaded…") { osm.forget(ws.infos[i].role) }
+            MenuDivider()
+        }
         MenuItem("Style…") { styling = true }
+        MenuItem("Export…") { exportIt() }
+            .disabled(layer.kind != .vector)
         MenuItem("Rename…") {
             newName = layer.name
             renaming = true
@@ -245,6 +264,18 @@ view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool, onDownloadRivers: 
                     ws.map.layers[at].name = newName.trim()
                     ws.dirty = true
                 }
+            }
+        }
+    }
+
+    fn exportIt() {
+        let title = ws.map.layers[ws.indexOf(id) ?? 0].name
+        let name = title.replace("/", with: "-") + ".geojson"
+        if let path = saveFile(title: "Export “{title}”", name: name, types: core.exportFileTypes()) {
+            if let e = core.exportLayer(ws, id, path) {
+                alert("Couldn't export the layer", message: e.message, kind: .error)
+            } else {
+                showNotice("Exported {path.fileName}")
             }
         }
     }

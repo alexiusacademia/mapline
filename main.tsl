@@ -34,11 +34,17 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     state stable = 0
     state pending = false
     state riverNote = ""
+    // Undo: the map as it was after each change (a change is what settles
+    // between two keeps), oldest first; `base` is the map as last kept.
+    state undos: [core.Workspace] = []
+    state redos: [core.Workspace] = []
+    state base = core.Workspace()
+    state based = false
 
     HSplit(size: pane) {
         LayersPane(ws: ws, featureTitle: featureTitle, feature: feature,
                    onAddFiles: { addFiles() }, onImportCsv: { importCsv() }, onAddPlaces: { online in addPlaces(online) },
-                   onDownloadRivers: { downloadRivers() }, onShowRivers: { showRivers() })
+                   osm: osmActions())
             .frame(minWidth: 220)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -101,6 +107,12 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             MenuDivider()
             MenuItem("Export Map Image…", shortcut: "cmd+e") { exportImage() }
         }
+        Menu("Edit") {
+            MenuItem(if undos.isEmpty && !ws.dirty { "Undo" } else { "Undo Map Change" }, shortcut: "cmd+z") { undo() }
+                .disabled(undos.isEmpty && !ws.dirty)
+            MenuItem(if redos.isEmpty { "Redo" } else { "Redo Map Change" }, shortcut: "cmd+shift+z") { redo() }
+                .disabled(redos.isEmpty)
+        }
         Menu("View") {
             MenuItem("Zoom to All Layers", shortcut: "cmd+0") { ws.zoomToAll() }
             MenuItem("Whole World") { ws.map.fit(core.worldBox(ws.map)) }
@@ -118,9 +130,16 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                 MenuItem("Online (Esri)") { addPlaces(true) }
                 MenuItem("Offline (Natural Earth)") { addPlaces(false) }
             }
-            MenuItem("Download River Names for This View") { downloadRivers() }
-            MenuItem("Show Downloaded River Names") { showRivers() }
-                .disabled(ws.riversId() != nil || !fileExists(core.riversFile()))
+            Menu("Names from OpenStreetMap") {
+                for k in core.osmKinds() {
+                    MenuItem("Download {k.title} for This View") { downloadOsm(k.role) }
+                }
+                MenuDivider()
+                for k in core.osmKinds() {
+                    MenuItem("Show Downloaded {k.title}") { showOsm(k.role) }
+                        .disabled(ws.roleId(k.role) != nil || !fileExists(core.osmFile(k)))
+                }
+            }
             MenuDivider()
             MenuItem("New Group", shortcut: "cmd+g") {
                 let _name = ws.newGroup()
@@ -145,6 +164,10 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         // once they've settled for a second.
         if ticker < 0 {
             ticker = every(seconds: 0.25) { tick() }
+        }
+        if !based {
+            base = ws
+            based = true
         }
     }
     .onDrop { path in openPath(path) }
@@ -251,14 +274,70 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         }
     }
 
-    // Keeps the map for the next run (and in its project file, if any).
+    // Keeps the map for the next run (and in its project file, if any); a
+    // change since the last keep becomes a step to undo.
     fn keep() {
+        if ws.dirty && based {
+            undos.append(base)
+            if undos.count > 40 {
+                undos.remove(at: 0)
+            }
+            redos = []
+        }
+        base = ws
         pending = false
         if let e = core.saveSession(ws, core.sessionFile()) {
             riverNote = "Couldn't keep the changes: {e.message}"
         } else {
             ws.dirty = false
         }
+    }
+
+    // ----- undo -----
+
+    fn undo() {
+        if ws.dirty {
+            keep()
+        }
+        if let before = undos.last {
+            undos.removeLast()
+            redos.append(ws)
+            restore(before)
+        }
+    }
+
+    fn redo() {
+        if let after = redos.last {
+            redos.removeLast()
+            undos.append(ws)
+            restore(after)
+        }
+    }
+
+    // Puts an earlier (or later) map back, in today's view, and keeps it
+    // without making it a step of its own.
+    fn restore(_ w: core.Workspace) {
+        var back = w
+        back.map.vp = ws.map.vp
+        back.map.loading = ws.map.loading
+        back.map.version = ws.map.version + 1
+        back.path = ws.path
+        for i in 0..back.infos.count {
+            back.infos[i].shownRank = -1
+        }
+        ws = back
+        ws.dirty = false
+        base = ws
+        featureTitle = ""
+        feature = []
+        let _e = core.saveSession(ws, core.sessionFile())
+    }
+
+    // Starts the undo history again (a new or opened map).
+    fn forgetSteps() {
+        undos = []
+        redos = []
+        base = ws
     }
 
     // Leaving an untitled map with layers loses it (it isn't in a file):
@@ -270,41 +349,61 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         confirm(question, message: "This map isn't saved as a project, so its layers will be gone. Save it first with File → Save Project As….", confirmLabel: "Continue")
     }
 
-    // ----- river names -----
+    // ----- names from OpenStreetMap -----
 
-    fn downloadRivers() {
-        let (south, west, north, east) = core.viewLonLat(ws.map)
-        let area = (north - south) * (east - west)
-        if area > core.riversMaxArea() {
-            alert("Zoom in to download river names",
-                  message: "The view covers {area.formatted(decimals: 1)} square degrees; downloads are limited to {core.riversMaxArea().formatted(decimals: 0)} (about 110 × 110 km) to go easy on OpenStreetMap's servers.",
-                  kind: .info)
-            return
-        }
-        riverNote = "Downloading river names…"
-        core.downloadWaterways(south: south, west: west, north: north, east: east) { r in
-            match r {
-                .failure(e) -> {
-                    riverNote = ""
-                    alert("Couldn't download river names", message: e.message, kind: .error)
-                }
-                .ok(layer) -> match ws.addRivers(layer, file: core.riversFile()) {
-                    .failure(e) -> {
-                        riverNote = ""
-                        alert("Couldn't keep the river names", message: e.message, kind: .error)
-                    }
-                    .ok(added) -> {
-                        riverNote = ""
-                        showNotice(if added == 0 { "No new river names here" } else { "{added} river and creek lines added" })
+    fn osmActions() -> OsmActions {
+        OsmActions(download: { role in downloadOsm(role) }, show: { role in showOsm(role) },
+                   removeInView: { role in removeOsmInView(role) }, forget: { role in forgetOsm(role) })
+    }
+
+    fn downloadOsm(_ role: String) {
+        if let k = core.osmKind(role) {
+            let (south, west, north, east) = core.viewLonLat(ws.map)
+            let area = (north - south) * (east - west)
+            if area > k.maxArea {
+                let km = (sqrt(k.maxArea) * 111.0).formatted(decimals: 0)
+                alert("Zoom in to download {k.title.lowercase()}",
+                      message: "The view covers {area.formatted(decimals: 2)} square degrees; downloads of {k.title.lowercase()} are limited to {k.maxArea.formatted(decimals: 2)} (about {km} × {km} km) to go easy on OpenStreetMap's servers.",
+                      kind: .info)
+                return
+            }
+            riverNote = "Downloading {k.title.lowercase()}…"
+            core.downloadOsm(k, south: south, west: west, north: north, east: east) { r in
+                riverNote = ""
+                match r {
+                    .failure(e) -> alert("Couldn't download {k.title.lowercase()}", message: e.message, kind: .error)
+                    .ok(layer) -> match ws.addOsm(k, layer, file: core.osmFile(k)) {
+                        .failure(e) -> alert("Couldn't keep the {k.title.lowercase()}", message: e.message, kind: .error)
+                        .ok(added) -> showNotice(if added == 0 { "No new {k.title.lowercase()} here" } else { "{added} added to {k.name}" })
                     }
                 }
             }
         }
     }
 
-    fn showRivers() {
-        if !ws.showKeptRivers(file: core.riversFile()) {
-            showNotice("No river names downloaded yet")
+    fn showOsm(_ role: String) {
+        if let k = core.osmKind(role) {
+            if !ws.showKeptOsm(k, file: core.osmFile(k)) {
+                showNotice("No {k.title.lowercase()} downloaded yet")
+            }
+        }
+    }
+
+    fn removeOsmInView(_ role: String) {
+        if let k = core.osmKind(role) {
+            let (south, west, north, east) = core.viewLonLat(ws.map)
+            match ws.removeOsm(k, file: core.osmFile(k), south: south, west: west, north: north, east: east) {
+                .failure(e) -> alert("Couldn't change the kept names", message: e.message, kind: .error)
+                .ok(n) -> showNotice(if n == 0 { "None in this view" } else { "{n} removed" })
+            }
+        }
+    }
+
+    fn forgetOsm(_ role: String) {
+        if let k = core.osmKind(role) {
+            if confirm("Forget all downloaded {k.title.lowercase()}?", message: "They're deleted from this Mac and taken off the map; download them again to see them.", confirmLabel: "Forget") {
+                ws.clearOsm(k, file: core.osmFile(k))
+            }
         }
     }
 
@@ -361,6 +460,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         if keepsUntitled("Start a new map?") {
             keep()
             ws = core.sizedLike(core.startWorkspace(), ws)
+            forgetSteps()
             featureTitle = ""
             feature = []
         }
@@ -378,6 +478,8 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             .ok(r) -> {
                 let (opened, problems) = r
                 ws = core.sizedLike(opened, ws)
+                ws.dirty = false
+                forgetSteps()
                 keep()
                 featureTitle = ""
                 feature = []
@@ -427,7 +529,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
 view AboutSheet() {
     VStack(spacing: 8) {
         Text("SimpleMap").font(size: 20, weight: .bold)
-        Text("Version 0.1.0").color(.secondary)
+        Text("Version 0.2.0").color(.secondary)
         Text("A simple map viewer: basemaps, layers from files and CSVs, styles and groups.")
             .font(size: 12)
         Text("Alexius Academia")

@@ -1,0 +1,25 @@
+# SimpleMap roadmap
+
+## 0.2 — polish
+- [x] Curved labels read the right way up (cartography#1, fixed in cartography 0.2.0); river and road names bend along their lines
+- [x] Undo and redo of map changes
+- [x] Remove downloaded names in view, or forget them all
+- [x] Export a layer (GeoJSON, Shapefile, GeoPackage, CSV, KML, GPX, WKT) with its Ids and labels
+
+## 0.3 — working with data
+- [ ] Attribute table: sort, select, zoom to a row, edit values
+- [ ] Filter a layer by a field
+- [ ] Measure distances and areas
+- [ ] Add, move and delete points
+
+## 0.4 — more sources
+- [x] KMZ (KML and GPX were already read)
+- [ ] Your own tile URL or WMS as a basemap or a layer
+- [x] More OpenStreetMap names: roads, barangays and localities, mountains
+
+## 1.0 — release
+- [ ] Icon
+- [ ] Signed macOS build, Windows build
+- [ ] simplemap.syncster.dev, install stats
+
+Needs cartography 0.2.0 published (it's a path dependency on ../cartography until then).

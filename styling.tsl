@@ -41,6 +41,7 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
     state offset = 0.0
     state wrap = 0
     state followLine = true
+    state curved = false
     state fitInside = false
     state showFrom = 0.0
     state look = cartography.RasterLook.gray
@@ -255,6 +256,12 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
                             Text("Along line")
                             Toggle(isOn: followLine) { apply() }
                         }
+                        if followLine {
+                            GridRow {
+                                Text("Bend with it")
+                                Toggle(isOn: curved) { apply() }
+                            }
+                        }
                     }
                     if layer.geomKind == .polygon {
                         GridRow {
@@ -327,6 +334,7 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
             offset = l.labels.distance
             wrap = l.labels.wrap
             followLine = l.labels.followLine
+            curved = l.labels.curved
             fitInside = l.labels.fitInside
             showFrom = l.labels.minScale
             look = l.rasterStyle.look
@@ -404,6 +412,7 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
                 l.labels.distance = offset
                 l.labels.wrap = wrap
                 l.labels.followLine = followLine
+                l.labels.curved = followLine && curved
                 l.labels.fitInside = fitInside
                 l.labels.minScale = showFrom
             } else if l.kind == .raster {

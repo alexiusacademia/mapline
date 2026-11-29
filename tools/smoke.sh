@@ -67,4 +67,21 @@ check "$OUT/4.log" 'Text "Group"' "groups kept after a restart"
 check "$OUT/4.log" 'Esri Light Gray (no names)' "basemap kept after a restart"
 check "$OUT/4.log" 'Icon eyeOff' "hidden layer kept hidden after a restart"
 
+# Undo and redo whole map changes; a layer exported with its Ids; a KMZ.
+rm -rf "$SIMPLEMAP_DATA" "$OUT/cities.csv"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+answer \"$S/countries.geojson\"; click \"Add Layers…\"; wait 2
+answer \"$S/rivers.geojson\"; click \"Add Layers…\"; wait 2
+menu \"Edit\" \"Undo Map Change\"; wait 0.5
+tree
+menu \"Edit\" \"Redo Map Change\"; wait 0.5
+answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"; wait 0.5
+answer \"$OUT/cities.csv\"; rightclick \"ph-cities\"; click \"Export…\"; wait 0.5
+answer \"$S/points.kmz\"; click \"Add Layers…\"; wait 1
+tree" ./build/simplemap > "$OUT/5.log" 2>&1 || true
+awk '/Text "rivers"/{r++} END{exit !(r==1)}' "$OUT/5.log" && echo "ok    undo takes the last layer off, redo puts it back" || { echo "FAIL  undo/redo"; fail=1; }
+check "$OUT/5.log" 'Text "countries"' "undo keeps what came before"
+check "$OUT/cities.csv" 'Manila' "layer exported as CSV"
+check "$OUT/5.log" 'Text "points"' "KMZ opened as a layer"
+
 [ $fail = 0 ] && echo "smoke: all passed" || { echo "smoke: failures"; exit 1; }

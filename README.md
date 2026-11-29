@@ -17,22 +17,28 @@ on the [cartography](https://cartography-package.syncster.dev) package.
   names: Esri Light Gray, Dark Gray or Shaded Relief (no names), or
   imagery. `tools/places` rebuilds the file from Natural Earth's
   `ne_10m_populated_places_simple` shapefile.
-- **River and creek names:** the T button (or Layer → Download River Names
-  for This View) downloads the named rivers, creeks and canals in view
-  from OpenStreetMap (Overpass API, keyless; up to about 110 × 110 km at a
-  time). They're kept in `~/Library/Application Support/SimpleMap/
-  rivers.geojson`, each download adds to them, and they're a layer like any
-  other (styled, toggled). Data © OpenStreetMap contributors (ODbL),
-  credited on the map while shown.
+- **Names from OpenStreetMap:** the T button (or Layer → Names from
+  OpenStreetMap) downloads names for the area in view: **river and creek
+  names**, **road names**, **barangay and locality names**, and **mountain
+  names** (Overpass API, keyless; limits per download from about 25 km
+  square for roads to 220 km square for localities and peaks). Each kind
+  is kept in `~/Library/Application Support/SimpleMap/` (`rivers.geojson`,
+  `roads.geojson`, …), each download adds to it, and it's a layer like any
+  other (styled, toggled). Its right-click menu downloads more, removes the
+  names in view, or forgets them all. Data © OpenStreetMap contributors
+  (ODbL), credited on the map while shown.
 - **Everything is kept:** every change (layers, styles, order, groups,
   visibility, basemap, the view) is saved a second after it settles, to
-  `session.smap` beside the river names, and to the project file when one
+  `session.smap` beside the downloaded names, and to the project file when one
   is open, so the app reopens as it was left. `SIMPLEMAP_DATA` points the
-  app at another folder (the smoke test uses it).
+  app at another folder (the smoke test uses it). **Edit → Undo** (Cmd+Z)
+  and **Redo** step back and forth through changes to the map (the last 40).
 - **Map (right):** pan, zoom, fit, scale bar, optional legend and north
   arrow; a place search (OpenStreetMap Nominatim) above it.
-- **Files:** GeoJSON, Shapefile, GeoPackage, KML, GPX, WKT, GeoTIFF, ASCII
-  grid, SRTM — from Add Layers…, or dropped on the window.
+- **Files:** GeoJSON, Shapefile, GeoPackage, KML, KMZ, GPX, WKT, GeoTIFF,
+  ASCII grid, SRTM — from Add Layers…, or dropped on the window. A layer's
+  **Export…** writes GeoJSON, Shapefile, GeoPackage, CSV (longitude and
+  latitude), KML, GPX or WKT, with its made Ids and labels as columns.
 - **CSV points:** Import CSV… reads a CSV of name, lon, lat (and any other
   columns; the columns are guessed and can be changed) into **a new layer
   or an existing point layer**.
@@ -43,7 +49,7 @@ on the [cartography](https://cartography-package.syncster.dev) package.
   (1, 2, 3… in the layer's order, from any start; shown as "Id" when a
   feature is clicked) or **custom text** mixing them (`{#}. {name}`);
   size, color, bold, halo and its color, a box behind, placement around
-  points, offset, wrapping, turning along lines, only-if-it-fits for
+  points, offset, wrapping, turning along lines (and bending with them), only-if-it-fits for
   areas, and the scale they show from.
 - **Projects:** `.smap` (JSON), kept up to date automatically once saved. Layers from files are saved by path;
   layers made in the app (CSV, search results) or changed are saved inside.

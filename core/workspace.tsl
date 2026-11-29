@@ -445,70 +445,106 @@ public struct Workspace {
         Result.ok(value: id)
     }
 
-    /// The river names layer's id, if it's on the map.
-    fn riversId() -> Int? {
+    /// The id of the layer with a role (a name layer from OpenStreetMap,
+    /// place names), if it's on the map.
+    fn roleId(_ role: String) -> Int? {
         for f in infos {
-            if f.role == riversRole() {
+            if f.role == role {
                 return f.id
             }
         }
         nil
     }
 
-    /// Adds downloaded waterways to the river names layer (made, from what
+    /// Adds downloaded features to a kind's name layer (made, from what
     /// `file` keeps, if it isn't on the map), and keeps them all in `file`.
     /// Gives how many were new.
-    fn addRivers(_ downloaded: cartography.Layer, file: String) -> Result<Int> {
-        var base = keptRivers(file) ?? styleRivers(cartography.Layer(name: riversName(), crs: cartography.lonLat(), geomKind: .line))
-        if base.columns.isEmpty {
-            base.columns = [cartography.textColumn(name: "name", values: []), cartography.textColumn(name: "kind", values: []),
-                            cartography.numberColumn(name: "osm_id", values: [], whole: true)]
-        }
-        var index = -1
-        if let id = riversId() {
-            index = indexOf(id) ?? -1
-        }
-        if index >= 0 {
-            // The layer's own look stays; its features are those kept.
-            let shown = map.layers[index]
-            base.style = shown.style
-            base.labels = shown.labels
-            base.opacity = shown.opacity
-            base.minScale = shown.minScale
-            base.maxScale = shown.maxScale
-        }
-        let (merged, added) = mergeWaterways(base, downloaded)
+    fn addOsm(_ k: OsmKind, _ downloaded: cartography.Layer, file: String) -> Result<Int> {
+        let base = keptOsm(k, file) ?? emptyOsm(k)
+        let (merged, added) = mergeOsm(base, downloaded)
         if let e = writeText(path: file, text: cartography.geoJSON(merged)) {
             return Result.failure(error: e)
         }
-        var layer = merged
-        layer.modified = false
-        if index >= 0 {
-            map.layers[index] = layer
-            map.refresh(index)
-            dirty = true
-        } else {
-            let id = addLayer(layer, path: file)
-            if let i = indexOf(id) {
-                infos[i].role = riversRole()
-            }
-        }
+        putOsm(k, merged, file: file)
         Result.ok(value: added)
     }
 
-    /// Puts the river names kept from earlier downloads on the map.
-    fn showKeptRivers(file: String) -> Bool {
-        if riversId() != nil {
+    /// Takes the features reaching into a box (longitude and latitude) out
+    /// of a kind's kept names, and off the map. Gives how many went.
+    fn removeOsm(_ k: OsmKind, file: String, south: Float, west: Float, north: Float, east: Float) -> Result<Int> {
+        if let base = keptOsm(k, file) {
+            let (left, removed) = removeOsmIn(base, south: south, west: west, north: north, east: east)
+            if removed == 0 {
+                return Result.ok(value: 0)
+            }
+            if let e = writeText(path: file, text: cartography.geoJSON(left)) {
+                return Result.failure(error: e)
+            }
+            if roleId(k.role) != nil {
+                putOsm(k, left, file: file)
+            }
+            return Result.ok(value: removed)
+        }
+        Result.ok(value: 0)
+    }
+
+    /// Forgets all of a kind's downloads: its file and its layer.
+    fn clearOsm(_ k: OsmKind, file: String) {
+        let _gone = deleteFile(file)
+        if let id = roleId(k.role) {
+            removeLayer(id)
+        }
+    }
+
+    // The kind's layer on the map with these features: its own look kept
+    // if it's there, or added on top.
+    fn putOsm(_ k: OsmKind, _ features: cartography.Layer, file: String) {
+        var layer = features
+        layer.modified = false
+        if let id = roleId(k.role) {
+            if let index = indexOf(id) {
+                let shown = map.layers[index]
+                layer.name = shown.name
+                layer.style = shown.style
+                layer.labels = shown.labels
+                layer.opacity = shown.opacity
+                layer.minScale = shown.minScale
+                layer.maxScale = shown.maxScale
+                layer.visible = shown.visible
+                map.layers[index] = layer
+                map.refresh(index)
+                dirty = true
+                return
+            }
+        }
+        let id = addLayer(layer, path: file)
+        if let i = indexOf(id) {
+            infos[i].role = k.role
+        }
+    }
+
+    /// Puts a kind's names kept from earlier downloads on the map.
+    fn showKeptOsm(_ k: OsmKind, file: String) -> Bool {
+        if roleId(k.role) != nil {
             return true
         }
-        if let l = keptRivers(file) {
-            let id = addLayer(l, path: file)
-            if let i = indexOf(id) {
-                infos[i].role = riversRole()
-            }
+        if let l = keptOsm(k, file) {
+            putOsm(k, l, file: file)
             return true
         }
         false
+    }
+
+    fn riversId() -> Int? {
+        roleId(riversRole())
+    }
+
+    fn addRivers(_ downloaded: cartography.Layer, file: String) -> Result<Int> {
+        addOsm(riversKind(), downloaded, file: file)
+    }
+
+    fn showKeptRivers(file: String) -> Bool {
+        showKeptOsm(riversKind(), file: file)
     }
 
     // ----- label texts -----
@@ -548,15 +584,13 @@ public struct Workspace {
         nil
     }
 
-    /// The credit the map's own data needs: OpenStreetMap's for river
-    /// names while they show (ODbL).
+    /// The credit the map's own data needs: OpenStreetMap's while any of
+    /// its name layers show (ODbL).
     fn updateCredit() {
         var credit = ""
-        if let id = riversId() {
-            if let i = indexOf(id) {
-                if map.layers[i].visible {
-                    credit = "River names © OpenStreetMap contributors"
-                }
+        for (i, f) in infos.enumerated() {
+            if isOsmRole(f.role) && map.layers[i].visible {
+                credit = "Names © OpenStreetMap contributors"
             }
         }
         if map.credit != credit {

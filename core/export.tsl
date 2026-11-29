@@ -1,0 +1,52 @@
+// SimpleMap core: a layer written to a file (GeoJSON, Shapefile,
+// GeoPackage, CSV, KML, GPX or WKT), with the Ids and label texts the app
+// makes for it as columns, so what's on the map is what's in the file.
+//
+// Author: Alexius Academia
+// Date: 2026-11-29
+import cartography
+
+/// The file kinds a layer can be exported to, for the save dialog.
+public fn exportFileTypes() -> [String] {
+    cartography.writableExtensions()
+}
+
+/// The layer as it's exported: an "Id" column first when its labels use
+/// the generated Id, a "label" column when its labels are a template of
+/// more than the Id, and in longitude and latitude for a CSV (whose
+/// columns are then lon and lat).
+public fn exportedLayer(_ ws: Workspace, _ id: Int, csv: Bool = false) -> cartography.Layer? {
+    if let i = ws.indexOf(id) {
+        var l = ws.map.layers[i]
+        let info = ws.infos[i]
+        if l.kind != .vector {
+            return nil
+        }
+        let template = info.labelTemplate
+        if template != "" && template != idTemplate() {
+            l.columns.insert(cartography.textColumn(name: "label", values: labelTextsFor(l, template: template, idStart: info.idStart)), at: 0)
+        }
+        if usesId(template) {
+            var ids: [Float] = []
+            for row in 0..l.geoms.count {
+                ids.append(Float(info.idStart + row))
+            }
+            l.columns.insert(cartography.numberColumn(name: "Id", values: ids, whole: true), at: 0)
+        }
+        if csv && !cartography.sameCrs(l.crs, cartography.lonLat()) {
+            l.geoms = l.geoms.map { g in cartography.reprojected(g, from: l.crs, to: cartography.lonLat()) }
+            l.crs = cartography.lonLat()
+        }
+        return l
+    }
+    nil
+}
+
+/// Writes a layer to `path`, of the kind its extension says.
+public fn exportLayer(_ ws: Workspace, _ id: Int, _ path: String) -> Error? {
+    let csv = path.fileExtension.lowercase() == "csv"
+    if let l = exportedLayer(ws, id, csv: csv) {
+        return cartography.writeLayer(l, path)
+    }
+    Error("only layers of features can be exported")
+}

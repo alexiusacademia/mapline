@@ -374,3 +374,60 @@ test "made labels follow the features and survive a project" {
     expect(ws.map.layers[i].labelTexts.isEmpty)
     expect(ws.featureId(layer: i, row: 0) == nil)
 }
+
+let peaksJson = "\{\"elements\":[\{\"type\":\"node\",\"id\":21,\"lat\":15.14,\"lon\":120.35,\"tags\":\{\"name\":\"Mount Pinatubo\",\"natural\":\"volcano\",\"ele\":\"1486\"}},\{\"type\":\"node\",\"id\":22,\"lat\":15.2,\"lon\":120.7,\"tags\":\{\"name\":\"Mount Arayat\",\"natural\":\"peak\"}},\{\"type\":\"node\",\"id\":23,\"lat\":15.3,\"lon\":120.8,\"tags\":\{\"natural\":\"peak\"}}]}"
+
+test "OpenStreetMap name layers of every kind" {
+    expect(core.osmKinds().map { k in k.role } == ["rivers", "roads", "localities", "peaks"])
+    let peaks = core.osmKind("peaks") ?? core.OsmKind()
+    expect(core.osmQuery(peaks, south: 1.0, west: 2.0, north: 3.0, east: 4.0).contains("node[\"natural\"~"))
+    expect(core.osmQuery(peaks, south: 1.0, west: 2.0, north: 3.0, east: 4.0).hasSuffix("(1.0,2.0,3.0,4.0);out body;"))
+    let l = core.parseOsm(peaksJson, peaks).value() ?? cartography.Layer()
+    expect(l.geomKind == .point && l.geoms.count == 2)
+    expect(l.fieldNames() == ["name", "kind", "ele", "osm_id"])
+    expect(l.columns[2].number(0) == 1486.0 && l.columns[2].isNull(1))
+    expect(l.columns[1].display(0) == "volcano")
+    // Kept, shown, credited, and found again by a project.
+    let file = "/tmp/simplemap-test-peaks.geojson"
+    let _gone = deleteFile(file)
+    var ws = core.startWorkspace(basemap: "None")
+    expect(ws.addOsm(peaks, l, file: file).value() == 2)
+    let id = ws.roleId("peaks") ?? 0
+    expect(ws.map.layers[ws.indexOf(id) ?? 0].style.symbol.marker == .triangle)
+    ws.updateCredit()
+    expect(ws.map.credit.contains("OpenStreetMap"))
+    expect(core.projectJson(ws).contains("\"path\": \"peaks\""))
+    let _d = deleteFile(file)
+}
+
+test "downloaded names are removed from an area, or forgotten" {
+    let file = "/tmp/simplemap-test-rivers2.geojson"
+    let _gone = deleteFile(file)
+    var ws = core.startWorkspace(basemap: "None")
+    let rivers = core.riversKind()
+    let l = core.parseWaterways(osmJson).value() ?? cartography.Layer()
+    expect(ws.addOsm(rivers, l, file: file).value() == 2)
+    // The Pampanga River reaches into this box; Bambang Creek doesn't.
+    expect(ws.removeOsm(rivers, file: file, south: 14.95, west: 120.88, north: 15.05, east: 120.95).value() == 1)
+    let i = ws.indexOf(ws.riversId() ?? 0) ?? 0
+    expect(ws.map.layers[i].geoms.count == 1 && ws.map.layers[i].columns[0].display(0) == "Bambang Creek")
+    expect((core.keptOsm(rivers, file) ?? cartography.Layer()).geoms.count == 1)
+    ws.clearOsm(rivers, file: file)
+    expect(ws.riversId() == nil && !fileExists(file))
+}
+
+test "an export carries the made Ids and labels" {
+    var ws = core.startWorkspace(basemap: "None")
+    var l = pointsLayer("Pts")
+    l.addFeature(cartography.pointGeometry(120.5, 15.0), values: [.text("B")])
+    let id = ws.addLayer(l)
+    ws.setLabelText(id, template: "\{#}. \{name}", idStart: 10)
+    let out = core.exportedLayer(ws, id, csv: true) ?? cartography.Layer()
+    expect(out.fieldNames() == ["Id", "label", "name"])
+    expect(out.columns[0].number(1) == 11.0 && out.columns[1].display(1) == "11. B")
+    let path = "/tmp/simplemap-test-export.csv"
+    expect(core.exportLayer(ws, id, path) == nil)
+    let text = readText(path).value() ?? ""
+    expect(text.contains("11. B") && text.contains("120.5"))
+    let _d = deleteFile(path)
+}

@@ -1,0 +1,310 @@
+// SimpleMap core: name layers from OpenStreetMap, downloaded on request
+// for the part of the map in view (through the Overpass API, keyless) and
+// kept on this Mac, so they work offline later; each download adds to
+// what's kept, and parts can be cleared again. Four kinds: river and
+// creek names (waterways), road names, barangay and locality names
+// (place nodes) and mountain names (peaks and volcanoes).
+// Data © OpenStreetMap contributors (ODbL).
+//
+// Author: Alexius Academia
+// Date: 2026-11-24
+import cartography
+
+/// A kind of name layer from OpenStreetMap.
+public struct OsmKind {
+    /// LayerInfo.role of its layer.
+    role: String = ""
+    /// Its layer's name.
+    name: String = ""
+    /// What it's called in menus.
+    title: String = ""
+    /// "way" (lines) or "node" (points).
+    element: String = "way"
+    /// The Overpass filter of the features, like ["waterway"~"^(river)$"].
+    filter: String = ""
+    /// The tag whose value goes in the "kind" column.
+    kindTag: String = ""
+    /// More tags kept, each a column (between kind and osm_id).
+    extra: [String] = []
+    /// The file it's kept in, in the data folder.
+    file: String = ""
+    /// The largest area one download may cover, in square degrees.
+    maxArea: Float = 1.0
+}
+
+/// The kinds of name layers SimpleMap downloads.
+public fn osmKinds() -> [OsmKind] {
+    [OsmKind(role: "rivers", name: "River names (OpenStreetMap)", title: "River and creek names", element: "way",
+             filter: "[\"waterway\"~\"^(river|stream|canal)$\"][\"name\"]", kindTag: "waterway", file: "rivers.geojson", maxArea: 1.0),
+     OsmKind(role: "roads", name: "Road names (OpenStreetMap)", title: "Road names", element: "way",
+             filter: "[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$\"][\"name\"]",
+             kindTag: "highway", extra: ["ref"], file: "roads.geojson", maxArea: 0.05),
+     OsmKind(role: "localities", name: "Barangays and localities (OpenStreetMap)", title: "Barangay and locality names", element: "node",
+             filter: "[\"place\"~\"^(city|town|village|hamlet|suburb|quarter|neighbourhood|locality)$\"][\"name\"]",
+             kindTag: "place", file: "localities.geojson", maxArea: 4.0),
+     OsmKind(role: "peaks", name: "Mountain names (OpenStreetMap)", title: "Mountain names", element: "node",
+             filter: "[\"natural\"~\"^(peak|volcano|hill)$\"][\"name\"]", kindTag: "natural", extra: ["ele"],
+             file: "peaks.geojson", maxArea: 4.0)]
+}
+
+/// The kind of name layer with this role, if it is one.
+public fn osmKind(_ role: String) -> OsmKind? {
+    osmKinds().first(where: { k in k.role == role })
+}
+
+public fn isOsmRole(_ role: String) -> Bool {
+    role != "" && osmKind(role) != nil
+}
+
+/// The Overpass servers tried in turn (the main one twice: it's often busy
+/// for a moment).
+public fn overpassServers() -> [String] {
+    ["https://overpass-api.de/api/interpreter",
+     "https://overpass-api.de/api/interpreter",
+     "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
+}
+
+/// The Overpass query for a kind's features in a box.
+public fn osmQuery(_ k: OsmKind, south: Float, west: Float, north: Float, east: Float) -> String {
+    let out = if k.element == "node" { "out body;" } else { "out tags geom;" }
+    "[out:json][timeout:90];{k.element}{k.filter}({south},{west},{north},{east});{out}"
+}
+
+/// The part of the map in view, in longitude and latitude: south, west,
+/// north, east.
+public fn viewLonLat(_ m: cartography.Map) -> (Float, Float, Float, Float) {
+    let (w1, n1) = m.toLonLat(0.0, 0.0)
+    let (e1, s1) = m.toLonLat(m.vp.width, m.vp.height)
+    (max(-85.0, min(s1, n1)), max(-180.0, min(w1, e1)), min(85.0, max(s1, n1)), min(180.0, max(w1, e1)))
+}
+
+struct OsmPoint {
+    lat: Float = 0.0
+    lon: Float = 0.0
+}
+
+struct OsmElement {
+    type: String = ""
+    id: Int = 0
+    lat: Float = 0.0
+    lon: Float = 0.0
+    tags: [String: String] = [:]
+    geometry: [OsmPoint] = []
+}
+
+struct OsmAnswer {
+    elements: [OsmElement] = []
+}
+
+/// The columns of a kind's layer: name, kind, its extra tags, osm_id.
+fn osmColumns(_ k: OsmKind, names: [String], kinds: [String], extras: [[String]], ids: [Float]) -> [cartography.Column] {
+    var cols = [cartography.textColumn(name: "name", values: names), cartography.textColumn(name: "kind", values: kinds)]
+    for (e, tag) in k.extra.enumerated() {
+        cols.append(cartography.columnFromTexts(name: tag, values: extras[e]))
+    }
+    cols.append(cartography.numberColumn(name: "osm_id", values: ids, whole: true))
+    cols
+}
+
+/// A kind's features in an Overpass answer, as a layer in longitude and
+/// latitude: lines for ways, points for nodes.
+public fn parseOsm(_ json: String, _ k: OsmKind) -> Result<cartography.Layer> {
+    let r: Result<OsmAnswer> = decodeJson(json)
+    let answer = try r
+    var names: [String] = []
+    var kinds: [String] = []
+    var extras: [[String]] = k.extra.map { t in emptyTexts() }
+    var ids: [Float] = []
+    var geoms: [cartography.Geometry] = []
+    for el in answer.elements {
+        let name = el.tags["name"] ?? ""
+        if el.type != k.element || name == "" {
+            continue
+        }
+        if k.element == "node" {
+            geoms.append(cartography.pointGeometry(el.lon, el.lat))
+        } else {
+            if el.geometry.count < 2 {
+                continue
+            }
+            var coords: [Float] = []
+            for p in el.geometry {
+                coords.append(p.lon)
+                coords.append(p.lat)
+            }
+            geoms.append(cartography.lineGeometry(coords))
+        }
+        names.append(name)
+        kinds.append(el.tags[k.kindTag] ?? "")
+        for (e, tag) in k.extra.enumerated() {
+            extras[e].append(el.tags[tag] ?? "")
+        }
+        ids.append(Float(el.id))
+    }
+    var l = cartography.Layer(name: k.name, crs: cartography.lonLat(), geomKind: if k.element == "node" { .point } else { .line })
+    l.geoms = geoms
+    l.columns = osmColumns(k, names: names, kinds: kinds, extras: extras, ids: ids)
+    Result.ok(value: l)
+}
+
+/// An empty layer of a kind, styled.
+public fn emptyOsm(_ k: OsmKind) -> cartography.Layer {
+    var l = cartography.Layer(name: k.name, crs: cartography.lonLat(), geomKind: if k.element == "node" { .point } else { .line })
+    l.columns = osmColumns(k, names: [], kinds: [], extras: k.extra.map { t in emptyTexts() }, ids: [])
+    styleOsm(l, k)
+}
+
+/// `old` with the features of `new` it doesn't have yet (by OSM id), and
+/// how many were added. `old`'s style and labels are kept.
+public fn mergeOsm(_ old: cartography.Layer, _ new: cartography.Layer) -> (cartography.Layer, Int) {
+    var out = old
+    var have: Set<Int> = []
+    if let c = out.columnIndex("osm_id") {
+        for i in 0..out.geoms.count {
+            have.insert(Int(out.columns[c].number(i)))
+        }
+    }
+    let nc = new.columnIndex("osm_id") ?? (new.columns.count - 1)
+    var added = 0
+    for i in 0..new.geoms.count {
+        let id = Int(new.columns[nc].number(i))
+        if have.contains(id) {
+            continue
+        }
+        have.insert(id)
+        out.addFeature(cartography.reprojected(new.geoms[i], from: new.crs, to: out.crs), values: new.row(i))
+        added += 1
+    }
+    (out, added)
+}
+
+/// `l` (in longitude and latitude) without the features that reach into
+/// the box, and how many went.
+public fn removeOsmIn(_ l: cartography.Layer, south: Float, west: Float, north: Float, east: Float) -> (cartography.Layer, Int) {
+    var out = l
+    let box = cartography.boxOf(minX: west, minY: south, maxX: east, maxY: north)
+    var rows: [Int] = []
+    for i in 0..out.geoms.count {
+        if out.geoms[i].box.intersects(box) {
+            rows.append(i)
+        }
+    }
+    out.removeFeatures(rows)
+    (out, rows.count)
+}
+
+/// How a kind looks: blue waterways, gray roads with names bending along
+/// them, dark dots for localities, brown triangles for mountains.
+public fn styleOsm(_ l: cartography.Layer, _ k: OsmKind) -> cartography.Layer {
+    var out = l
+    out.name = k.name
+    out.style = cartography.Style()
+    match k.role {
+        "roads" -> {
+            out.style.symbol = cartography.Symbol(stroke: cartography.rgb(150, 150, 150), strokeWidth: 1.2)
+            out.labels = cartography.LabelStyle(enabled: true, field: "name", size: 10, color: cartography.rgb(60, 60, 60), halo: true, curved: true)
+        }
+        "localities" -> {
+            out.style.symbol = cartography.Symbol(fill: cartography.rgb(80, 80, 80), stroke: cartography.rgb(255, 255, 255), strokeWidth: 0.8, size: 4)
+            out.labels = cartography.LabelStyle(enabled: true, field: "name", size: 11, color: cartography.rgb(40, 40, 40), halo: true,
+                                               placement: .right, distance: 3)
+        }
+        "peaks" -> {
+            out.style.symbol = cartography.Symbol(fill: cartography.rgb(140, 90, 50), stroke: cartography.rgb(255, 255, 255), strokeWidth: 0.8,
+                                                  size: 8, marker: .triangle)
+            out.labels = cartography.LabelStyle(enabled: true, field: "name", size: 11, color: cartography.rgb(110, 65, 30), halo: true,
+                                               placement: .above, distance: 3)
+        }
+        _ -> {
+            out.style.symbol = cartography.Symbol(stroke: cartography.rgb(70, 140, 215), strokeWidth: 1.2)
+            out.labels = cartography.LabelStyle(enabled: true, field: "name", size: 11, color: cartography.rgb(25, 85, 160), halo: true, curved: true)
+        }
+    }
+    out
+}
+
+/// Where a kind's downloads are kept.
+public fn osmFile(_ k: OsmKind) -> String {
+    joinPath(dataFolder(), k.file)
+}
+
+/// The names of a kind kept from earlier downloads, styled (nil: none yet).
+public fn keptOsm(_ k: OsmKind, _ path: String) -> cartography.Layer? {
+    if !fileExists(path) {
+        return nil
+    }
+    if let text = readText(path).value() {
+        if let layers = cartography.readGeoJSON(text, name: k.name).value() {
+            if !layers.isEmpty {
+                return styleOsm(layers[0], k)
+            }
+        }
+    }
+    nil
+}
+
+/// Downloads a kind's features in a box, trying each server in turn;
+/// `done` gets the layer, or the reason it failed.
+public fn downloadOsm(_ k: OsmKind, south: Float, west: Float, north: Float, east: Float, done: fn(Result<cartography.Layer>)) {
+    tryServer(0, k, osmQuery(k, south: south, west: west, north: north, east: east), "", done)
+}
+
+fn tryServer(_ n: Int, _ k: OsmKind, _ query: String, _ lastError: String, _ done: fn(Result<cartography.Layer>)) {
+    let servers = overpassServers()
+    if n >= servers.count {
+        done(Result.failure(error: Error("OpenStreetMap's servers didn't answer ({lastError}); try again in a minute")))
+        return
+    }
+    let _id = request(url: servers[n], method: "POST",
+                      headers: ["User-Agent": userAgent(), "Content-Type": "application/x-www-form-urlencoded"],
+                      body: "data=" + query.urlEncoded) { r in
+        if r.ok && r.text.hasPrefix("\{") {
+            done(parseOsm(r.text, k))
+        } else {
+            let why = if r.status == 0 { r.error } else { "status {r.status}" }
+            tryServer(n + 1, k, query, why, done)
+        }
+    }
+}
+
+// ----- river names (the first kind, by its old names) -----
+
+public fn riversKind() -> OsmKind {
+    osmKinds()[0]
+}
+
+public fn riversRole() -> String {
+    riversKind().role
+}
+
+public fn riversName() -> String {
+    riversKind().name
+}
+
+public fn riversMaxArea() -> Float {
+    riversKind().maxArea
+}
+
+public fn riversQuery(south: Float, west: Float, north: Float, east: Float) -> String {
+    osmQuery(riversKind(), south: south, west: west, north: north, east: east)
+}
+
+public fn parseWaterways(_ json: String) -> Result<cartography.Layer> {
+    parseOsm(json, riversKind())
+}
+
+public fn mergeWaterways(_ old: cartography.Layer, _ new: cartography.Layer) -> (cartography.Layer, Int) {
+    mergeOsm(old, new)
+}
+
+public fn styleRivers(_ l: cartography.Layer) -> cartography.Layer {
+    styleOsm(l, riversKind())
+}
+
+public fn riversFile() -> String {
+    osmFile(riversKind())
+}
+
+public fn keptRivers(_ path: String) -> cartography.Layer? {
+    keptOsm(riversKind(), path)
+}
