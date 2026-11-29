@@ -16,5 +16,5 @@ extensions = ["smap"]
 owned = true
 
 [dependencies]
-cartography = { path = "../cartography" }
+cartography = "0.2"
 geodesy = "0.2"

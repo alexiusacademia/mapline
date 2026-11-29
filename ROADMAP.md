@@ -22,4 +22,4 @@
 - [ ] Signed and notarized macOS build (unsigned bundle builds); Windows installer (builds, unsigned)
 - [ ] simplemap.syncster.dev, install stats
 
-Needs cartography 0.2.0 published (it's a path dependency on ../cartography until then).
+Uses cartography 0.2.0 from the package index (published 2026-11-29).
