@@ -29,6 +29,10 @@ public struct SavedLayer {
     /// the first generated Id.
     labelTemplate: String = ""
     idStart: Int = 1
+    /// Its filter ("" field: none).
+    filterField: String = ""
+    filterOp: String = "="
+    filterValue: String = ""
     /// For a tile layer: its address and credit.
     tileUrl: String = ""
     attribution: String = ""
@@ -62,7 +66,8 @@ public fn projectJson(_ ws: Workspace) -> String {
         var s = SavedLayer(name: l.name, group: info.group, shown: info.shown, opacity: l.opacity,
                            style: l.style, labels: l.labels, rasterStyle: l.rasterStyle,
                            minScale: l.minScale, maxScale: l.maxScale, role: info.role,
-                           labelTemplate: info.labelTemplate, idStart: info.idStart)
+                           labelTemplate: info.labelTemplate, idStart: info.idStart,
+                           filterField: info.filterField, filterOp: info.filterOp, filterValue: info.filterValue)
         if l.kind == .tiles {
             s.tileUrl = l.urlTemplate
             s.attribution = l.attribution
@@ -177,6 +182,12 @@ public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Worksp
             ws.infos[i].labelTemplate = s.labelTemplate
             ws.infos[i].idStart = s.idStart
             ws.applyLabelTexts(i)
+            ws.infos[i].filterField = s.filterField
+            ws.infos[i].filterOp = s.filterOp
+            ws.infos[i].filterValue = s.filterValue
+            if s.filterField != "" {
+                ws.applyHidden(i)
+            }
         }
     }
     // Groups named by layers but missing from the list.

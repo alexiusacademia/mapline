@@ -1,0 +1,84 @@
+// SimpleMap: the sheet that filters a layer: a field, a test and a value;
+// only the features that pass show on the map (and in its table).
+//
+// Author: Alexius Academia
+// Date: 2026-11-29
+import cartography
+import "core"
+
+view FilterSheet(ws: bind core.Workspace, id: Int) {
+    state loaded = false
+    state field = ""
+    state op = "="
+    state value = ""
+
+    let i = ws.indexOf(id) ?? 0
+    let layer = ws.map.layers[i]
+
+    VStack(spacing: 12, alignment: .leading) {
+        Text("Filter “{layer.name}”").font(size: 15, weight: .semibold)
+        Text("Show only the features whose field passes the test.").font(size: 12).color(.secondary)
+        Grid(spacing: 8) {
+            GridRow {
+                Text("Field").gridColumnAlignment(.trailing)
+                Picker(selection: field, style: .menu) {
+                    for f in layer.fieldNames() {
+                        Text(f).tag(f)
+                    }
+                }
+            }
+            GridRow {
+                Text("Test")
+                Picker(selection: op, style: .menu) {
+                    for o in core.filterOps() {
+                        Text(o).tag(o)
+                    }
+                }
+            }
+            if core.filterNeedsValue(op) {
+                GridRow {
+                    Text("Value")
+                    TextField("value", text: value).frame(width: 200)
+                }
+            }
+        }
+        let (shown, all) = preview()
+        Text("{shown} of {all} features would show").font(size: 11).color(.secondary)
+        HStack {
+            Button("No Filter") {
+                ws.setFilter(id, field: "", op: "=", value: "")
+                dismiss()
+            }
+            Spacer()
+            Button("Cancel") { dismiss() }
+            Button("Filter") {
+                ws.setFilter(id, field: field, op: op, value: value)
+                dismiss()
+            }
+            .disabled(field == "")
+        }
+    }
+    .padding(16)
+    .frame(width: 360)
+    .onAppear {
+        if !loaded {
+            loaded = true
+            let f = ws.infos[i]
+            field = if f.filterField != "" { f.filterField } else { layer.fieldNames().first ?? "" }
+            op = f.filterOp
+            value = f.filterValue
+        }
+    }
+
+    fn preview() -> (Int, Int) {
+        let layer = ws.map.layers[ws.indexOf(id) ?? 0]
+        let hidden = core.filterHidden(layer, field: field, op: op, value: value)
+        var shown = 0
+        for h in hidden {
+            if !h {
+                shown += 1
+            }
+        }
+        if hidden.isEmpty { (layer.geoms.count, layer.geoms.count) } else { (shown, layer.geoms.count) }
+    }
+}

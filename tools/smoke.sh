@@ -84,4 +84,25 @@ check "$OUT/5.log" 'Text "countries"' "undo keeps what came before"
 check "$OUT/cities.csv" 'Manila' "layer exported as CSV"
 check "$OUT/5.log" 'Text "points"' "KMZ opened as a layer"
 
+# The attribute table, a filter, measuring, and points added by hand.
+rm -rf "$SIMPLEMAP_DATA"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"; wait 1
+rightclick \"ph-cities\"; click \"Attribute Table\"; wait 0.5
+rightclick \"ph-cities\"; click \"Filter…\"; wait 0.3
+click \"value\"; type Manila; wait 0.3; click \"Filter\"; wait 0.5
+click \"Measure\"; click 500 200; click 700 260; wait 0.3
+tree
+click \"Done\"
+menu \"Layer\" \"New Point Layer\"; wait 0.3
+click 600 300; click 650 250; wait 0.5
+snapshot $OUT/6-edit.png
+tree" ./build/simplemap > "$OUT/6.log" 2>&1 || true
+check "$OUT/6.log" 'Text "1 of 8 features (filtered)"' "attribute table lists what the filter shows"
+check "$OUT/6.log" 'Text "Manila"' "attribute table lists the features"
+check "$OUT/6.log" 'Icon filter' "filtered layer marked in the list"
+check "$OUT/6.log" 'Text "Distance ' "distance measured"
+check "$OUT/6.log" 'Text "Editing Points"' "point layer being edited"
+check "$OUT/6.log" 'Text "2 features"' "points added by clicking"
+
 [ $fail = 0 ] && echo "smoke: all passed" || { echo "smoke: failures"; exit 1; }

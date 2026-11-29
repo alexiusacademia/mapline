@@ -40,11 +40,27 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     state redos: [core.Workspace] = []
     state base = core.Workspace()
     state based = false
+    // The attribute table under the map (-1: closed): its rows in the order
+    // shown, the column it's sorted by, the rows picked.
+    state tableId = -1
+    state tableOrder: [Int] = []
+    state tableSort = -1
+    state tableUp = true
+    state tablePicked: [Int] = []
+    state tableKey = ""
+    state pickedKey = ""
+    // The tool the map's clicks go to: "" (identify), "measure" or "edit".
+    state tool = ""
+    state measurePts: [Float] = []
+    state measureArea = false
+    state editId = -1
+    state editMode = "add"
+    state moving = -1
 
     HSplit(size: pane) {
         LayersPane(ws: ws, featureTitle: featureTitle, feature: feature,
                    onAddFiles: { addFiles() }, onImportCsv: { importCsv() }, onAddPlaces: { online in addPlaces(online) },
-                   osm: osmActions())
+                   osm: osmActions(), rowActions: RowActions(table: { id in openTable(id) }, edit: { id in startEdit(id) }))
             .frame(minWidth: 220)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -68,16 +84,67 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                         .frame(width: 360)
                     }
                 Spacer()
+                Button(if tool == "measure" { "Stop Measuring" } else { "Measure" }) { toggleMeasure() }
                 Button("Add Layers…") { addFiles() }
                 Button("Import CSV…") { importCsv() }
                 Icon(.zoomOut).tooltip("Zoom to all layers").onTap { ws.zoomToAll() }
             }
             .padding(8)
             Divider()
-            cartography.MapView(map: ws.map, northArrow: northArrow, legend: legend, onMouse: { lon, lat in
+            if tool == "measure" {
+                HStack(spacing: 10) {
+                    Picker(selection: measureArea, style: .segmented, onChange: { redrawMap() }) {
+                        Text("Distance").tag(false)
+                        Text("Area").tag(true)
+                    }
+                    .frame(width: 160)
+                    Text(core.measureText(measurePts, area: measureArea)).font(size: 12, weight: .semibold)
+                    Spacer()
+                    Button("Undo Point") { undoPoint() }
+                        .disabled(measurePts.isEmpty)
+                    Button("Clear") {
+                        measurePts = []
+                        redrawMap()
+                    }
+                    Button("Done") { stopTool() }
+                }
+                .padding(horizontal: 8, vertical: 5)
+                .background(.highlight)
+                Divider()
+            }
+            if tool == "edit" {
+                HStack(spacing: 10) {
+                    Text("Editing {editName()}").font(size: 12, weight: .semibold)
+                    Picker(selection: editMode, style: .segmented, onChange: { moving = -1 }) {
+                        Text("Add").tag("add")
+                        Text("Move").tag("move")
+                        Text("Delete").tag("delete")
+                    }
+                    .frame(width: 200)
+                    Text(editHint()).font(size: 11).color(.secondary)
+                    Spacer()
+                    Button("Done") { stopTool() }
+                }
+                .padding(horizontal: 8, vertical: 5)
+                .background(.highlight)
+                Divider()
+            }
+            cartography.MapView(map: ws.map, northArrow: northArrow, legend: legend, selects: tool == "",
+                                onMouse: { lon, lat in
                 mouse = "{lat.formatted(decimals: 5)}°, {lon.formatted(decimals: 5)}°"
-            }) { hit in
-                identify(hit)
+            }, onClickAt: { lon, lat, hit in clickAt(lon, lat, hit) },
+                                sketch: if tool == "measure" { measurePts } else { emptyPts() }, sketchClosed: measureArea) { hit in
+                if tool == "" {
+                    identify(hit)
+                }
+            }
+            .id("map")
+            .frame(maxHeight: .infinity)
+            if tableId >= 0 && ws.indexOf(tableId) != nil {
+                Divider()
+                AttributeTable(ws: ws, id: tableId, order: tableOrder, sortColumn: tableSort, ascending: tableUp,
+                               picked: tablePicked, onSort: { sortTable() }, onClose: { closeTable() })
+                    .frame(height: 230)
             }
         }
     }
@@ -140,6 +207,9 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                         .disabled(ws.roleId(k.role) != nil || !fileExists(core.osmFile(k)))
                 }
             }
+            MenuDivider()
+            MenuItem("New Point Layer") { newPointLayer() }
+            MenuItem("Measure", shortcut: "cmd+m", checked: tool == "measure") { toggleMeasure() }
             MenuDivider()
             MenuItem("New Group", shortcut: "cmd+g") {
                 let _name = ws.newGroup()
@@ -258,6 +328,8 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         ws.updatePlaces()
         ws.updateCredit()
         ws.updateLabelTexts()
+        ws.updateHidden()
+        syncTable()
         let key = "{ws.map.vp.centerX},{ws.map.vp.centerY},{ws.map.vp.scale},{ws.map.version}"
         if key != lastKey {
             lastKey = key
@@ -290,6 +362,189 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             riverNote = "Couldn't keep the changes: {e.message}"
         } else {
             ws.dirty = false
+        }
+    }
+
+    // ----- the attribute table -----
+
+    fn openTable(_ id: Int) {
+        tableId = id
+        tableSort = -1
+        tableUp = true
+        tablePicked = []
+        tableKey = ""
+        syncTable()
+    }
+
+    fn closeTable() {
+        tableId = -1
+        tablePicked = []
+    }
+
+    // The table's column `tableSort` as a column of the layer (-1: the Id
+    // or none, both the layer's own order).
+    fn sortField() -> Int {
+        if let i = ws.indexOf(tableId) {
+            let withId = core.usesId(ws.infos[i].labelTemplate)
+            return if withId { tableSort - 1 } else { tableSort }
+        }
+        -1
+    }
+
+    fn sortTable() {
+        tableKey = ""
+        tablePicked = []
+        syncTable()
+    }
+
+    // Keeps the table's rows in step with the layer (features added,
+    // deleted or filtered), and its picked rows selected on the map.
+    fn syncTable() {
+        if tableId < 0 {
+            return
+        }
+        if let i = ws.indexOf(tableId) {
+            let l = ws.map.layers[i]
+            let filtered = ws.infos[i].filterField != ""
+            let key = "{tableId},{l.geoms.count},{tableSort},{tableUp},{if filtered { ws.map.version } else { 0 }}"
+            if key != tableKey {
+                tableKey = key
+                var rows = core.sortedRows(l, column: sortField(), ascending: tableUp)
+                if filtered {
+                    rows = rows.filter { r in !l.isHidden(r) }
+                }
+                if rows.count != tableOrder.count {
+                    tablePicked = []
+                }
+                tableOrder = rows
+            }
+            let picked = "{tableId}:{tablePicked}"
+            if picked != pickedKey {
+                pickedKey = picked
+                ws.map.clearSelection()
+                ws.map.select(layer: i, rows: tablePicked.filter { r in r < tableOrder.count }.map { r in tableOrder[r] })
+            }
+        } else {
+            closeTable()
+        }
+    }
+
+    // ----- measuring and editing -----
+
+    fn toggleMeasure() {
+        if tool == "measure" {
+            stopTool()
+        } else {
+            tool = "measure"
+            measurePts = []
+            ws.map.clearSelection()
+        }
+    }
+
+    fn undoPoint() {
+        if measurePts.count >= 2 {
+            measurePts.removeLast()
+            measurePts.removeLast()
+            redrawMap()
+        }
+    }
+
+    // The map draws again (its overlay changed; the map didn't).
+    fn redrawMap() {
+        ws.map.version += 1
+    }
+
+    fn stopTool() {
+        tool = ""
+        measurePts = []
+        redrawMap()
+        moving = -1
+        editId = -1
+        ws.map.clearSelection()
+    }
+
+    fn newPointLayer() {
+        var name = "Points"
+        var n = 2
+        while ws.map.layerIndex(named: name) != nil {
+            name = "Points {n}"
+            n += 1
+        }
+        startEdit(ws.newPointLayer(name))
+    }
+
+    fn startEdit(_ id: Int) {
+        tool = "edit"
+        editId = id
+        editMode = "add"
+        moving = -1
+        ws.map.clearSelection()
+        openTable(id)
+    }
+
+    fn editName() -> String {
+        if let i = ws.indexOf(editId) { ws.map.layers[i].name } else { "" }
+    }
+
+    fn editHint() -> String {
+        match editMode {
+            "move" -> if moving < 0 { "Click a point, then where it goes" } else { "Now click where it goes" }
+            "delete" -> "Click a point to delete it"
+            _ -> "Click the map to add a point; name it in the table below"
+        }
+    }
+
+    fn clickAt(_ lon: Float, _ lat: Float, _ hit: cartography.Hit?) {
+        if tool == "measure" {
+            measurePts.append(lon)
+            measurePts.append(lat)
+            redrawMap()
+            return
+        }
+        if tool != "edit" {
+            return
+        }
+        let at = ws.indexOf(editId) ?? -1
+        if at < 0 {
+            stopTool()
+            return
+        }
+        var onLayer = -1
+        if let h = hit {
+            if h.layer == at {
+                onLayer = h.row
+            }
+        }
+        match editMode {
+            "delete" -> {
+                if onLayer >= 0 {
+                    ws.deleteFeatures(editId, rows: [onLayer])
+                }
+            }
+            "move" -> {
+                if moving < 0 {
+                    if onLayer >= 0 {
+                        moving = onLayer
+                        ws.map.clearSelection()
+                        ws.map.select(layer: at, rows: [onLayer])
+                    }
+                } else {
+                    ws.movePoint(editId, row: moving, lon: lon, lat: lat)
+                    moving = -1
+                    ws.map.clearSelection()
+                }
+            }
+            _ -> {
+                let row = ws.addPoint(editId, lon: lon, lat: lat)
+                if row >= 0 && tableId == editId {
+                    // The new row, picked in the table, ready to be named.
+                    tableKey = ""
+                    syncTable()
+                    if let r = tableOrder.index(of: row) {
+                        tablePicked = [r]
+                    }
+                }
+            }
         }
     }
 
@@ -328,6 +583,11 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         ws = back
         ws.dirty = false
         base = ws
+        tableKey = ""
+        tablePicked = []
+        if tool == "edit" && ws.indexOf(editId) == nil {
+            stopTool()
+        }
         featureTitle = ""
         feature = []
         let _e = core.saveSession(ws, core.sessionFile())
@@ -413,6 +673,12 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             feature = ws.map.attributes(h).map { p in FieldValue(name: p.0, value: p.1) }
             if let fid = ws.featureId(layer: h.layer, row: h.row) {
                 feature.insert(FieldValue(name: "Id", value: "{fid}"), at: 0)
+            }
+            if tableId >= 0 && ws.indexOf(tableId) == h.layer {
+                if let r = tableOrder.index(of: h.row) {
+                    tablePicked = [r]
+                    pickedKey = "{tableId}:{tablePicked}"
+                }
             }
         } else {
             featureTitle = ""
@@ -526,10 +792,14 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     }
 }
 
+fn emptyPts() -> [Float] {
+    []
+}
+
 view AboutSheet() {
     VStack(spacing: 8) {
         Text("SimpleMap").font(size: 20, weight: .bold)
-        Text("Version 0.2.0").color(.secondary)
+        Text("Version 0.3.0").color(.secondary)
         Text("A simple map viewer: basemaps, layers from files and CSVs, styles and groups.")
             .font(size: 12)
         Text("Alexius Academia")

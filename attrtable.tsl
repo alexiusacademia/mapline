@@ -1,0 +1,108 @@
+// SimpleMap: a layer's attribute table, under the map. Rows are the
+// layer's features (those its filter shows), in its order or sorted by a
+// column's title; selected rows are selected on the map, a double-click
+// zooms to the feature, and a double-click on a cell edits its value.
+//
+// Author: Alexius Academia
+// Date: 2026-11-29
+import cartography
+import "core"
+
+view AttributeTable(ws: bind core.Workspace, id: Int, order: [Int], sortColumn: bind Int, ascending: bind Bool,
+                    picked: bind [Int], onSort: fn(), onClose: fn()) {
+    let i = ws.indexOf(id) ?? 0
+    let layer = ws.map.layers[i]
+    let info = ws.infos[i]
+    let withId = core.usesId(info.labelTemplate)
+
+    VStack(spacing: 0) {
+        HStack(spacing: 8) {
+            Icon(.table).color(.secondary)
+            Text(layer.name).font(size: 12, weight: .semibold)
+            Text(if order.count == layer.geoms.count { "{layer.geoms.count} features" } else { "{order.count} of {layer.geoms.count} features (filtered)" })
+                .font(size: 11)
+                .color(.secondary)
+            if !picked.isEmpty {
+                Text("{picked.count} selected").font(size: 11).color(.secondary)
+            }
+            Spacer()
+            Button("Zoom to Selected") { zoomToPicked() }
+                .disabled(picked.isEmpty)
+            Button("Delete Selected") { deletePicked() }
+                .disabled(picked.isEmpty)
+            Icon(.close).tooltip("Close the table").onTap { onClose() }
+        }
+        .padding(horizontal: 8, vertical: 4)
+        Divider()
+        Table(rows: order.count, selection: picked, sortColumn: sortColumn, ascending: ascending, onSort: { onSort() },
+              onOpen: { r in zoomToRow(r) }) {
+            if withId {
+                TableColumn("Id", width: 60, alignment: .trailing) { r in
+                    Text("{info.idStart + rowAt(r)}").font(size: 12)
+                }
+            }
+            for (c, col) in layer.columns.enumerated() {
+                if layer.columns.count > 5 {
+                    TableColumn(col.name, width: 120, alignment: if col.isNumeric() { .trailing } else { .leading },
+                                onEdit: { r, text in edit(r, c, text) }) { r in
+                        Text(layer.columns[c].display(rowAt(r))).font(size: 12)
+                    }
+                } else {
+                    TableColumn(col.name, alignment: if col.isNumeric() { .trailing } else { .leading },
+                                onEdit: { r, text in edit(r, c, text) }) { r in
+                        Text(layer.columns[c].display(rowAt(r))).font(size: 12)
+                    }
+                }
+            }
+        }
+    }
+
+    fn edit(_ r: Int, _ c: Int, _ text: String) {
+        if !ws.setCell(id, row: rowAt(r), column: c, text: text) {
+            let whole = ws.map.layers[ws.indexOf(id) ?? 0].columns[c].kind == .int
+            showNotice("“{text}” isn't a {if whole { "whole number" } else { "number" }}")
+        }
+    }
+
+    fn rowAt(_ r: Int) -> Int {
+        if r >= 0 && r < order.count { order[r] } else { 0 }
+    }
+
+    fn rowsPicked() -> [Int] {
+        picked.map { r in rowAt(r) }
+    }
+
+    fn zoomToRow(_ r: Int) {
+        if let at = ws.indexOf(id) {
+            zoomToRows(at, [rowAt(r)])
+        }
+    }
+
+    fn zoomToPicked() {
+        if let at = ws.indexOf(id) {
+            zoomToRows(at, rowsPicked())
+        }
+    }
+
+    fn zoomToRows(_ at: Int, _ rows: [Int]) {
+        var b = cartography.Box()
+        for row in rows {
+            if row < ws.map.layers[at].shapes.count {
+                b.include(ws.map.layers[at].shapes[row].box)
+            }
+        }
+        if b.empty {
+            return
+        }
+        let pad = max(max(b.width(), b.height()) * 0.2, 400.0)
+        ws.map.fit(cartography.Box(minX: b.minX - pad, minY: b.minY - pad, maxX: b.maxX + pad, maxY: b.maxY + pad, empty: false))
+    }
+
+    fn deletePicked() {
+        let rows = rowsPicked()
+        if confirm("Delete {rows.count} feature{if rows.count == 1 { "" } else { "s" }} from “{ws.map.layers[ws.indexOf(id) ?? 0].name}”?", confirmLabel: "Delete") {
+            ws.deleteFeatures(id, rows: rows)
+            picked = []
+        }
+    }
+}

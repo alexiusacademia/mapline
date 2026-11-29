@@ -7,10 +7,10 @@
 - [x] Export a layer (GeoJSON, Shapefile, GeoPackage, CSV, KML, GPX, WKT) with its Ids and labels
 
 ## 0.3 — working with data
-- [ ] Attribute table: sort, select, zoom to a row, edit values
-- [ ] Filter a layer by a field
-- [ ] Measure distances and areas
-- [ ] Add, move and delete points
+- [x] Attribute table: sort, select, zoom to a row, edit values
+- [x] Filter a layer by a field
+- [x] Measure distances and areas
+- [x] Add, move and delete points
 
 ## 0.4 — more sources
 - [x] KMZ (KML and GPX were already read)

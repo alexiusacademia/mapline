@@ -35,6 +35,11 @@ public struct LayerInfo {
     labelTemplate: String = ""
     /// The first generated Id.
     idStart: Int = 1
+    /// A filter: only features whose field passes `filterOp filterValue`
+    /// show ("" field: none).
+    filterField: String = ""
+    filterOp: String = "="
+    filterValue: String = ""
 }
 
 /// A folder of layers.
@@ -605,10 +610,148 @@ public struct Workspace {
         for i in 0..infos.count {
             if infos[i].role == placesRole() && infos[i].shownRank != rank {
                 infos[i].shownRank = rank
-                map.layers[i].hidden = placesHidden(map.layers[i], rank)
-                map.refresh(i)
+                applyHidden(i)
             }
         }
+    }
+
+    // ----- filters -----
+
+    /// Sets a layer's filter ("" field: none).
+    fn setFilter(_ id: Int, field: String, op: String, value: String) {
+        if let i = indexOf(id) {
+            infos[i].filterField = field
+            infos[i].filterOp = op
+            infos[i].filterValue = value
+            applyHidden(i)
+            dirty = true
+        }
+    }
+
+    /// Hides the features its filter, and for place names the scale, leave
+    /// out.
+    fn applyHidden(_ i: Int) {
+        let l = map.layers[i]
+        var hidden: [Bool] = []
+        if infos[i].role == placesRole() && infos[i].shownRank >= 0 {
+            hidden = placesHidden(l, infos[i].shownRank)
+        }
+        if infos[i].filterField != "" {
+            let out = filterHidden(l, field: infos[i].filterField, op: infos[i].filterOp, value: infos[i].filterValue)
+            if hidden.count == out.count {
+                for k in 0..out.count {
+                    hidden[k] = hidden[k] || out[k]
+                }
+            } else {
+                hidden = out
+            }
+        }
+        map.layers[i].hidden = hidden
+        map.refresh(i)
+    }
+
+    /// How many of a layer's features its filter shows, and how many it has.
+    fn filterCounts(_ id: Int) -> (Int, Int) {
+        if let i = indexOf(id) {
+            let l = map.layers[i]
+            var shown = 0
+            for row in 0..l.geoms.count {
+                if !l.isHidden(row) {
+                    shown += 1
+                }
+            }
+            return (shown, l.geoms.count)
+        }
+        (0, 0)
+    }
+
+    /// Filters again the layers whose features changed in number.
+    fn updateHidden() {
+        for i in 0..infos.count {
+            if infos[i].filterField != "" && map.layers[i].hidden.count != map.layers[i].geoms.count {
+                applyHidden(i)
+            }
+        }
+    }
+
+    // ----- editing features -----
+
+    /// A new, empty point layer with a name column, on top. Gives its id.
+    fn newPointLayer(_ name: String) -> Int {
+        var l = cartography.Layer(name: name, crs: cartography.lonLat(), geomKind: .point)
+        l.columns = [cartography.textColumn(name: "name", values: [])]
+        l.style.symbol = cartography.defaultSymbol(.point, seed: nextId)
+        l.labels = cartography.LabelStyle(enabled: true, field: "name", placement: .right, distance: 3)
+        l.modified = true
+        addLayer(l)
+    }
+
+    /// Adds a point at a longitude and latitude to a point layer; gives its
+    /// row (-1: not a point layer).
+    fn addPoint(_ id: Int, lon: Float, lat: Float) -> Int {
+        if let i = indexOf(id) {
+            if map.layers[i].kind != .vector || map.layers[i].geomKind != .point {
+                return -1
+            }
+            let g = cartography.reprojected(cartography.pointGeometry(lon, lat), from: cartography.lonLat(), to: map.layers[i].crs)
+            map.layers[i].addFeature(g)
+            map.layers[i].modified = true
+            changed(i)
+            return map.layers[i].geoms.count - 1
+        }
+        -1
+    }
+
+    /// Moves a point of a layer to a longitude and latitude.
+    fn movePoint(_ id: Int, row: Int, lon: Float, lat: Float) {
+        if let i = indexOf(id) {
+            if row < 0 || row >= map.layers[i].geoms.count {
+                return
+            }
+            map.layers[i].geoms[row] = cartography.reprojected(cartography.pointGeometry(lon, lat), from: cartography.lonLat(), to: map.layers[i].crs)
+            map.layers[i].modified = true
+            changed(i)
+        }
+    }
+
+    /// Deletes features of a layer.
+    fn deleteFeatures(_ id: Int, rows: [Int]) {
+        if let i = indexOf(id) {
+            map.layers[i].removeFeatures(rows)
+            map.layers[i].selection = []
+            map.layers[i].modified = true
+            changed(i)
+        }
+    }
+
+    /// Puts a value typed into a cell; false if it doesn't suit the column.
+    fn setCell(_ id: Int, row: Int, column: Int, text: String) -> Bool {
+        if let i = indexOf(id) {
+            if column < 0 || column >= map.layers[i].columns.count || row < 0 || row >= map.layers[i].geoms.count {
+                return false
+            }
+            if let v = cellValue(map.layers[i].columns[column], text) {
+                map.layers[i].columns[column].set(row, to: v)
+                map.layers[i].modified = true
+                changed(i)
+                return true
+            }
+        }
+        false
+    }
+
+    // After a layer's features or values change: drawn again, labels and
+    // filter worked out again.
+    fn changed(_ i: Int) {
+        map.refresh(i)
+        if infos[i].labelTemplate != "" {
+            applyLabelTexts(i)
+        }
+        if infos[i].filterField != "" || infos[i].role == placesRole() {
+            applyHidden(i)
+        }
+        map.version += 1
+        dirty = true
     }
 
     /// Fits the map to a layer (rasters and vectors; tiles have no extent).
@@ -648,8 +791,8 @@ public struct Workspace {
 
 /// The world, in the map's system.
 public fn worldBox(_ m: cartography.Map) -> cartography.Box {
-    let (x1, y1) = m.fromLonLat(-180.0, -70.0)
-    let (x2, y2) = m.fromLonLat(180.0, 80.0)
+    let (x1, y1) = m.crs.fromWGS84(-180.0, -70.0)
+    let (x2, y2) = m.crs.fromWGS84(180.0, 80.0)
     cartography.Box(minX: min(x1, x2), minY: min(y1, y2), maxX: max(x1, x2), maxY: max(y1, y2), empty: false)
 }
 

@@ -1,0 +1,81 @@
+// SimpleMap core: measuring on the map. Distances along geodesics and
+// areas of geodesic polygons on the WGS 84 ellipsoid (Karney's method,
+// from the geodesy package), so they're right at any scale and latitude.
+//
+// Author: Alexius Academia
+// Date: 2026-11-29
+import cartography
+import geodesy
+
+/// The length in metres of a line through points (longitude, latitude,
+/// longitude, latitude, …).
+public fn measuredLength(_ lonLats: [Float]) -> Float {
+    var total = 0.0
+    var k = 2
+    while k + 1 < lonLats.count {
+        total += geodesy.distance(lonLats[k - 1], lonLats[k - 2], lonLats[k + 1], lonLats[k])
+        k += 2
+    }
+    total
+}
+
+/// The area in square metres and perimeter in metres of the polygon
+/// through the points (the last joins the first).
+public fn measuredArea(_ lonLats: [Float]) -> (Float, Float) {
+    var lats: [Float] = []
+    var lons: [Float] = []
+    var k = 0
+    while k + 1 < lonLats.count {
+        lons.append(lonLats[k])
+        lats.append(lonLats[k + 1])
+        k += 2
+    }
+    if lats.count < 3 {
+        return (0.0, measuredLength(lonLats) * 2.0)
+    }
+    let (a, p) = geodesy.polygonArea(lats, lons)
+    (abs(a), p)
+}
+
+/// A length for people: metres up to a kilometre, then kilometres.
+public fn lengthText(_ m: Float) -> String {
+    if m < 1000.0 {
+        return "{m.formatted(decimals: if m < 10.0 { 2 } else { 1 })} m"
+    }
+    if m >= 1000000.0 {
+        return "{cartography.groupedNumber(m / 1000.0)} km"
+    }
+    "{(m / 1000.0).formatted(decimals: if m < 100000.0 { 3 } else { 1 })} km"
+}
+
+/// An area for people: square metres, hectares from one, square
+/// kilometres from 100 ha.
+public fn areaText(_ m2: Float) -> String {
+    if m2 < 10000.0 {
+        return "{m2.formatted(decimals: 1)} m²"
+    }
+    if m2 < 1000000.0 {
+        return "{(m2 / 10000.0).formatted(decimals: 3)} ha"
+    }
+    let km2 = m2 / 1000000.0
+    if km2 >= 1000.0 {
+        return "{cartography.groupedNumber(km2)} km²"
+    }
+    "{km2.formatted(decimals: 3)} km² ({cartography.groupedNumber(m2 / 10000.0)} ha)"
+}
+
+/// What the measure bar says about the points clicked so far.
+public fn measureText(_ lonLats: [Float], area: Bool) -> String {
+    let n = lonLats.count / 2
+    if area {
+        if n < 3 {
+            return "Click the corners of the area"
+        }
+        let (a, p) = measuredArea(lonLats)
+        return "Area {areaText(a)} · perimeter {lengthText(p)}"
+    }
+    if n < 2 {
+        return "Click points along the way"
+    }
+    "Distance {lengthText(measuredLength(lonLats))}" + (if n > 2 { " ({n - 1} legs)" } else { "" })
+}

@@ -3,7 +3,7 @@ tessel = "0.24.1"
 [app]
 name = "SimpleMap"
 id = "dev.syncster.simplemap"
-version = "0.2.0"
+version = "0.3.0"
 description = "A simple map viewer: basemaps, layers from files and CSVs, styles and groups"
 author = "Alexius Academia"
 copyright = "© 2026 Alexius Academia"
@@ -16,3 +16,4 @@ owned = true
 
 [dependencies]
 cartography = { path = "../cartography" }
+geodesy = "0.2"

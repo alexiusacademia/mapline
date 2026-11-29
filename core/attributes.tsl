@@ -1,0 +1,116 @@
+// SimpleMap core: a layer's attributes as a table (rows in any order,
+// values edited where they are) and filters that show only the features
+// whose field passes a test.
+//
+// Author: Alexius Academia
+// Date: 2026-11-29
+import cartography
+
+/// The rows of a layer in the order of a column (-1: the layer's own
+/// order); empty values go last either way.
+public fn sortedRows(_ l: cartography.Layer, column: Int, ascending: Bool) -> [Int] {
+    var rows: [Int] = []
+    for i in 0..l.geoms.count {
+        rows.append(i)
+    }
+    if column < 0 || column >= l.columns.count {
+        return if ascending { rows } else { rows.reversed() }
+    }
+    let c = l.columns[column]
+    rows.sorted { a, b in
+        let na = c.isNull(a)
+        let nb = c.isNull(b)
+        if na || nb {
+            return !na && nb
+        }
+        let before = if c.isNumeric() {
+            if ascending { c.number(a) < c.number(b) } else { c.number(a) > c.number(b) }
+        } else {
+            let x = c.display(a).lowercase()
+            let y = c.display(b).lowercase()
+            if ascending { x < y } else { x > y }
+        }
+        before
+    }
+}
+
+/// A value typed into a cell, for a column: a number for a column of
+/// numbers (nil if it isn't one; "" empties the cell), the text otherwise.
+public fn cellValue(_ c: cartography.Column, _ typed: String) -> cartography.Value? {
+    let t = typed.trim()
+    if t == "" {
+        return cartography.Value.null
+    }
+    if !c.isNumeric() {
+        return cartography.Value.text(value: typed)
+    }
+    if let x = parseFloat(t.replace(",", with: "")).value() {
+        if c.kind == .int && x != round(x) {
+            return nil
+        }
+        return cartography.Value.num(value: x)
+    }
+    nil
+}
+
+/// The tests a filter can make.
+public fn filterOps() -> [String] {
+    ["=", "≠", "<", "≤", ">", "≥", "contains", "is empty", "is not empty"]
+}
+
+/// Whether a test needs a value to compare with.
+public fn filterNeedsValue(_ op: String) -> Bool {
+    op != "is empty" && op != "is not empty"
+}
+
+/// Which features a filter hides: those whose `field` fails `op value`.
+/// Numbers compare as numbers (when the column holds numbers and the value
+/// is one), anything else as text, ignoring capitals. An unknown field
+/// hides nothing.
+public fn filterHidden(_ l: cartography.Layer, field: String, op: String, value: String) -> [Bool] {
+    let lower = field.lowercase()
+    if let c = l.columns.firstIndex(where: { col in col.name.lowercase() == lower }) {
+        let col = l.columns[c]
+        let want = value.trim()
+        let wantText = want.lowercase()
+        let wantNumber = parseFloat(want.replace(",", with: "")).value()
+        var out: [Bool] = []
+        for i in 0..l.geoms.count {
+            let empty = col.isNull(i)
+            var pass = false
+            if op == "is empty" {
+                pass = empty
+            } else if op == "is not empty" {
+                pass = !empty
+            } else if op == "contains" {
+                pass = col.display(i).lowercase().contains(wantText)
+            } else if empty {
+                pass = op == "≠" && want != ""
+            } else if col.isNumeric() && wantNumber != nil {
+                let x = col.number(i)
+                let y = wantNumber ?? 0.0
+                pass = match op {
+                    "=" -> x == y
+                    "≠" -> x != y
+                    "<" -> x < y
+                    "≤" -> x <= y
+                    ">" -> x > y
+                    _ -> x >= y
+                }
+            } else {
+                let x = col.display(i).lowercase()
+                pass = match op {
+                    "=" -> x == wantText
+                    "≠" -> x != wantText
+                    "<" -> x < wantText
+                    "≤" -> x <= wantText
+                    ">" -> x > wantText
+                    _ -> x >= wantText
+                }
+            }
+            out.append(!pass)
+        }
+        return out
+    }
+    []
+}

@@ -92,8 +92,8 @@ public fn placeBox(_ m: cartography.Map, _ p: Place) -> cartography.Box {
         n = p.north
     }
     var b = cartography.Box()
-    let (x1, y1) = m.fromLonLat(w, s)
-    let (x2, y2) = m.fromLonLat(e, n)
+    let (x1, y1) = m.crs.fromWGS84(w, s)
+    let (x2, y2) = m.crs.fromWGS84(e, n)
     b.add(x1, y1)
     b.add(x2, y2)
     b

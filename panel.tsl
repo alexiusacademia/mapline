@@ -18,6 +18,12 @@ struct OsmActions {
     forget: fn(String)
 }
 
+/// What a layer's row can ask of the window, by layer id.
+struct RowActions {
+    table: fn(Int)
+    edit: fn(Int)
+}
+
 /// One attribute of the clicked feature.
 struct FieldValue {
     name: String
@@ -25,7 +31,7 @@ struct FieldValue {
 }
 
 view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldValue],
-                onAddFiles: fn(), onImportCsv: fn(), onAddPlaces: fn(Bool), osm: OsmActions) {
+                onAddFiles: fn(), onImportCsv: fn(), onAddPlaces: fn(Bool), osm: OsmActions, rowActions: RowActions) {
     state dropBottom = false
     state placesMenu = false
 
@@ -106,7 +112,7 @@ view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldVa
                 for node in nodes {
                     match node {
                         .group(name) -> GroupRow(ws: ws, name: name).id("g:{name}")
-                        .layer(id) -> LayerRow(ws: ws, id: id, indent: ws.groupOf(id) != "", osm: osm).id("l:{id}")
+                        .layer(id) -> LayerRow(ws: ws, id: id, indent: ws.groupOf(id) != "", osm: osm, actions: rowActions).id("l:{id}")
                     }
                 }
                 // Dropping below the last row: to the bottom, out of groups.
@@ -186,7 +192,8 @@ view LayerSwatch(layer: cartography.Layer) {
     .frame(width: 16, height: 16)
 }
 
-view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool, osm: OsmActions) {
+view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool, osm: OsmActions, actions: RowActions) {
+    state filtering = false
     state targeted = false
     state styling = false
     state renaming = false
@@ -209,6 +216,12 @@ view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool, osm: OsmActions) {
             .font(size: 13)
             .color(if shown { .primary } else { .secondary })
         Spacer()
+        if ws.infos[i].filterField != "" {
+            Icon(.filter)
+                .color(.blue)
+                .tooltip("Shows only {ws.infos[i].filterField} {ws.infos[i].filterOp} {ws.infos[i].filterValue}")
+                .onTap { filtering = true }
+        }
         Icon(.palette)
             .color(.secondary)
             .tooltip("Style…")
@@ -234,6 +247,12 @@ view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool, osm: OsmActions) {
             MenuDivider()
         }
         MenuItem("Style…") { styling = true }
+        MenuItem("Attribute Table") { actions.table(id) }
+            .disabled(layer.kind != .vector)
+        MenuItem("Filter…") { filtering = true }
+            .disabled(layer.kind != .vector)
+        MenuItem("Edit Points") { actions.edit(id) }
+            .hidden(layer.kind != .vector || layer.geomKind != .point)
         MenuItem("Export…") { exportIt() }
             .disabled(layer.kind != .vector)
         MenuItem("Rename…") {
@@ -256,6 +275,9 @@ view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool, osm: OsmActions) {
         }
         MenuDivider()
         MenuItem("Remove") { ws.removeLayer(id) }
+    }
+    .sheet(isPresented: filtering) {
+        FilterSheet(ws: ws, id: id)
     }
     .sheet(isPresented: renaming) {
         TextPrompt("Rename the layer", text: newName, confirmLabel: "Rename") {

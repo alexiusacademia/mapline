@@ -51,6 +51,19 @@ on the [cartography](https://cartography-package.syncster.dev) package.
   size, color, bold, halo and its color, a box behind, placement around
   points, offset, wrapping, turning along lines (and bending with them), only-if-it-fits for
   areas, and the scale they show from.
+- **Attribute table** (a layer's right-click menu): its features under the
+  map, sorted by any column's title; rows picked are selected on the map, a
+  double-click zooms to one, a double-click on a cell edits its value
+  (numbers are checked); zoom to or delete the selected rows.
+- **Filters** (Filter…): show only the features whose field passes a test
+  (=, ≠, <, ≤, >, ≥, contains, is empty, is not empty); the layer's row
+  shows a funnel, and the table lists only what shows.
+- **Measure** (the Measure button or Cmd+M): click along a way for its
+  distance, or switch to Area for an area and its perimeter, on the WGS 84
+  ellipsoid (geodesics, from the geodesy package).
+- **Points by hand:** Layer → New Point Layer, or Edit Points on a point
+  layer: click the map to add points (named in the table), or switch to
+  Move or Delete.
 - **Projects:** `.smap` (JSON), kept up to date automatically once saved. Layers from files are saved by path;
   layers made in the app (CSV, search results) or changed are saved inside.
 - Export the map as a PNG.
