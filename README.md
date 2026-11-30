@@ -1,6 +1,6 @@
 # Mapline
 
-A map viewer and editor for macOS (SimpleMap before 0.5.0), written in [Tessel](https://tessel.syncster.dev)
+A map viewer and editor for macOS, Windows and Linux (SimpleMap before 0.5.0), written in [Tessel](https://tessel.syncster.dev)
 on the [cartography](https://cartography-package.syncster.dev) package.
 Website: https://mapline.syncster.dev (`website/`, deployed by Netlify on
 every push to main).
@@ -129,11 +129,12 @@ tessel build . --windows --bundle -o build/dist/mapline   # build/dist/Mapline S
 
 ```sh
 tools/gcs-setup.sh                 # once: the public bucket gs://mapline-releases
-tools/publish.sh                   # macOS (signed, notarized .dmg) and Windows (.exe)
+tools/publish.sh                   # macOS (signed, notarized .dmg), Windows (.exe), Linux (AppImage + .deb, x86-64 + ARM64)
 tools/publish.sh macos --dry-run   # one system; see what would happen
 ```
 
-`tools/publish.sh` builds (`tools/package.sh`, `tools/package-windows.sh`),
+`tools/publish.sh` builds (`tools/package.sh`, `tools/package-windows.sh`,
+`tools/package-linux.sh`),
 uploads to `gs://mapline-releases/updates/<version>/`, writes the feed
 `updates/latest.json` (which the updater and the website's download buttons
 read) and commits and pushes `website/downloads.json`. Change the version in

@@ -183,7 +183,7 @@
     <section class="downloads band" id="download">
       <div class="wrap">
         <h2>Download</h2>
-        <p class="sub" id="version-line">Mapline runs on macOS and Windows.</p>
+        <p class="sub" id="version-line">Mapline runs on macOS, Windows and Linux.</p>
         <div class="cards" id="cards">
           <!-- Filled by the script below from downloads.json -->
         </div>
@@ -201,9 +201,15 @@
   <script>
     // The download cards. downloads.json is the release feed: for each
     // platform its newest version and link; a platform without one says so.
+    // Linux has an AppImage (runs anywhere; updates itself) and a .deb
+    // (Debian, Ubuntu, Mint) for each kind of computer.
     const platforms = [
       { key: 'macos', name: 'macOS', hint: 'Apple silicon' },
       { key: 'windows', name: 'Windows', hint: '64-bit' },
+      { key: 'linux', name: 'Linux', hint: 'AppImage · x86-64' },
+      { key: 'linux', deb: true, name: 'Linux .deb', hint: 'Debian, Ubuntu · x86-64' },
+      { key: 'linuxArm', name: 'Linux ARM', hint: 'AppImage · ARM64' },
+      { key: 'linuxArm', deb: true, name: 'Linux ARM .deb', hint: 'Debian, Ubuntu · ARM64' },
     ]
 
     function render(data) {
@@ -211,20 +217,21 @@
       cards.innerHTML = ''
       for (const p of platforms) {
         const link = data[p.key] || {}
-        const url = link.url
+        const url = p.deb ? link.deb : link.url
+        const size = p.deb ? link.debSize : link.size
         const card = document.createElement(url ? 'a' : 'div')
         card.className = 'card' + (url ? '' : ' pending')
         if (url) card.href = url
         const title = document.createElement('strong')
         title.textContent = p.name
         const hint = document.createElement('span')
-        hint.textContent = url ? p.hint + ' · ' + (link.size / 1048576).toFixed(1) + ' MB' : 'Not published yet'
+        hint.textContent = url ? p.hint + ' · ' + (size / 1048576).toFixed(1) + ' MB' : 'Not published yet'
         card.append(title, hint)
         cards.append(card)
       }
       const version = (data.macos || data.windows || {}).version
       if (version) {
-        document.getElementById('version-line').textContent = 'Version ' + version + '. Mapline runs on macOS and Windows.'
+        document.getElementById('version-line').textContent = 'Version ' + version + '. Mapline runs on macOS, Windows and Linux.'
       }
     }
 

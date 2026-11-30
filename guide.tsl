@@ -244,6 +244,8 @@ fn guideTopics() -> [GuideTopic] {
             "- **Check for Updates Automatically** turns the looking off and on.",
             "- **Install Updates Automatically**: when it's off, a bar over the map offers each update instead, to install now, later, or skip.",
             "",
+            "On Linux, the AppImage updates itself the same way. Mapline installed from a .deb package can't replace itself (that takes the administrator): the bar offers the new version, and **Download** opens the website.",
+            "",
             "Looking for updates asks Mapline's release server for one small file; nothing about you is sent.",
         ]),
         GuideTopic(id: "shortcuts", group: "Reference", title: "Keyboard shortcuts", lines: [

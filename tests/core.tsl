@@ -800,6 +800,10 @@ test "the updater reads the feed and compares versions" {
     expect(script.contains("TEAM=MGUT6927DK") && script.contains("$MNT/Mapline.app") && script.contains("codesign --verify"))
     expect(!script.contains("open \"$APP\""))
     expect(core.runningBundle(core.Updater(appPath: "/Applications/Mapline.app/Contents/MacOS/mapline")) == "/Applications/Mapline.app")
+    // Linux: the AppImage is swapped once Mapline's process ($1) is gone.
+    let linux = core.linuxInstallScript(appImage: "/home/a/Apps/Mapline.AppImage", file: "/tmp/New.AppImage", relaunch: true)
+    expect(linux.contains("kill -0 \"$PID\"") && linux.contains("mv -f \"$APP.update\" \"$APP\"") && linux.contains("nohup \"$APP\""))
+    expect(!core.installedByPackage())
 }
 
 test "area and perimeter columns follow a polygon layer's shapes" {

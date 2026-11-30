@@ -23,7 +23,7 @@ view UpdateBar(up: bind core.Updater, onInstall: fn(), onRestart: fn(), onCancel
                     }
                     Button("Skip This Version") { core.skipUpdate(up) }
                     Button("Later") { up.stage = "" }
-                    Button("Install and Restart") { onInstall() }
+                    Button(if core.installedByPackage() { "Download" } else { "Install and Restart" }) { onInstall() }
                 } else if up.stage == "ready" {
                     Icon(.circleCheck).color(.green)
                     Text("Mapline {up.entry.version} is downloaded: it will be installed when you quit Mapline.")

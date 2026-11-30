@@ -426,6 +426,16 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
         // (Known at once: asking `ps` in the background lost the race with
         // a fast feed, and the update was offered instead of put in quietly.)
         up.appPath = appPath()
+        if platform() == "linux" {
+            // Which AppImage (x86-64 or ARM64) is the one for this computer;
+            // the check waits for the answer.
+            let _asked = runCommand(path: "/bin/sh", args: ["-c", "uname -m"], onOutput: { line in up.arch = line.trim() }) { code in
+                if core.shouldAutoCheck(up, after: core.checkAtStart) {
+                    checkForUpdates(manual: false)
+                }
+            }
+            return
+        }
         if core.shouldAutoCheck(up, after: core.checkAtStart) {
             checkForUpdates(manual: false)
         }
@@ -457,6 +467,12 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
     // Downloads the newer Mapline, checks it, and quits to let it in (it
     // starts again).
     fn installUpdate() {
+        if core.installedByPackage() {
+            // A .deb only the administrator can replace: the website has the new one.
+            let _ok = openURL("https://mapline.syncster.dev/#download")
+            up.stage = ""
+            return
+        }
         up.stage = "downloading"
         up.progress = 0.0
         up.job = download(url: up.entry.url, to: core.updateFile(up.entry), progress: { fraction in

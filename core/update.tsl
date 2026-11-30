@@ -44,6 +44,10 @@ public struct FeedEntry {
 public struct Feed {
     macos: FeedEntry = FeedEntry()
     windows: FeedEntry = FeedEntry()
+    /// Linux: the AppImage for x86-64 and for ARM64 (their .deb packages
+    /// are on the website; the feed has them for its download buttons).
+    linux: FeedEntry = FeedEntry()
+    linuxArm: FeedEntry = FeedEntry()
 }
 
 // What's remembered between runs: whether to look for updates when
@@ -75,6 +79,8 @@ public struct Updater {
     job: Int = 0
     // The running program's own file, to find the app bundle to replace.
     appPath: String = ""
+    /// On Linux, the computer's kind (`uname -m`: x86_64, aarch64).
+    arch: String = ""
     settings: UpdateSettings = UpdateSettings()
 }
 
@@ -204,7 +210,13 @@ public fn takeFeed(_ up: bind Updater, _ text: String?) {
     var read = false
     if let body = text {
         if let feed: Feed = fromJson(body) {
-            entry = if platform() == "windows" { feed.windows } else { feed.macos }
+            entry = if platform() == "windows" {
+                feed.windows
+            } else if platform() == "linux" {
+                if up.arch == "aarch64" || up.arch == "arm64" { feed.linuxArm } else { feed.linux }
+            } else {
+                feed.macos
+            }
             read = true
         }
     }
@@ -227,7 +239,55 @@ public fn takeFeed(_ up: bind Updater, _ text: String?) {
 // is what gets replaced. (A scripted run goes through the steps, short
 // of installing.)
 public fn canInstallQuietly(_ up: Updater) -> Bool {
+    if platform() == "linux" {
+        return !appImagePath().isEmpty || scripted()
+    }
     platform() == "windows" || !runningBundle(up).isEmpty || scripted()
+}
+
+/// On Linux, the AppImage Mapline runs from (the AppImage runtime says
+/// where), or "" when it was installed another way (the .deb, which only
+/// the administrator can replace: the website offers the new one).
+public fn appImagePath() -> String {
+    if platform() != "linux" {
+        return ""
+    }
+    environment("APPIMAGE") ?? ""
+}
+
+/// Whether the update has to be installed by hand: Mapline from a .deb
+/// package on Linux. Then the website's download section opens instead.
+public fn installedByPackage() -> Bool {
+    platform() == "linux" && appImagePath().isEmpty && !scripted()
+}
+
+/// The script that puts a new AppImage in the old one's place on Linux,
+/// once Mapline (process $1) has quit, and with `relaunch` starts it
+/// again. The download was checked against the feed's SHA-256 already;
+/// if the swap fails the old AppImage stays.
+public fn linuxInstallScript(appImage: String, file: String, relaunch: Bool) -> String {
+    let again = if relaunch { "nohup \"$APP\" >/dev/null 2>&1 &" } else { ":" }
+    var lines = [
+        "#!/bin/sh",
+        "PID=\"$1\"",
+        "APP={shellWord(appImage)}",
+        "NEW={shellWord(file)}",
+        "n=0",
+        "while [ -n \"$PID\" ] && kill -0 \"$PID\" 2>/dev/null && [ $n -lt 900 ]; do sleep 1; n=$((n+1)); done",
+        "fail() \{ rm -f \"$APP.update\" \"$NEW\"; {again}; exit 1; }",
+        "cp \"$NEW\" \"$APP.update\" || fail",
+        "chmod +x \"$APP.update\" || fail",
+        "mv -f \"$APP.update\" \"$APP\" || fail",
+        "rm -f \"$NEW\"",
+        again,
+    ]
+    lines.joined(separator: "\n") + "\n"
+}
+
+/// Starts a Linux update script on its own, so that it outlives Mapline;
+/// it's given Mapline's process to wait for.
+public fn startLinuxScript(_ script: String) {
+    let _started = runCommand(path: "/bin/sh", args: ["-c", "nohup /bin/sh {shellWord(script)} \"$PPID\" >/dev/null 2>&1 &"], onOutput: { line in }) { code in }
 }
 
 // Where the installer is downloaded to.
@@ -391,6 +451,17 @@ public fn startInstall(_ up: bind Updater) -> Bool {
         startWindowsScript(script)
         return true
     }
+    if platform() == "linux" {
+        let appImage = appImagePath()
+        let script = joinPath(updateFolder(), "mapline-update.sh")
+        if appImage.isEmpty || !writeFile(path: script, text: linuxInstallScript(appImage: appImage, file: file, relaunch: true)) {
+            up.stage = "failed"
+            up.message = "Couldn't prepare the update."
+            return false
+        }
+        startLinuxScript(script)
+        return true
+    }
     let bundle = runningBundle(up)
     if bundle.isEmpty {
         // Not running from an app bundle: show the disk image instead.
@@ -436,7 +507,8 @@ public fn finishQuietDownload(_ up: bind Updater, _ ok: Bool) -> String {
         return script
     }
     let script = joinPath(updateFolder(), "mapline-update-quiet.sh")
-    if !writeFile(path: script, text: macInstallScript(bundle: runningBundle(up), image: file, relaunch: false)) {
+    let text = if platform() == "linux" { linuxInstallScript(appImage: appImagePath(), file: file, relaunch: false) } else { macInstallScript(bundle: runningBundle(up), image: file, relaunch: false) }
+    if !writeFile(path: script, text: text) {
         up.stage = ""
         return ""
     }
@@ -452,6 +524,8 @@ public fn installAtQuit(_ what: String) {
     }
     if platform() == "windows" {
         startWindowsScript(what)
+    } else if platform() == "linux" {
+        startLinuxScript(what)
     } else {
         startMacScript(what)
     }
