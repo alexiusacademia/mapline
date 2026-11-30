@@ -1,1 +1,16 @@
-{}
+{
+  "macos": {
+    "version": "0.6.0",
+    "url": "https://storage.googleapis.com/mapline-releases/updates/0.6.0/Mapline-0.6.0.dmg",
+    "sha256": "40158852a4ec317c2417cf85b3084a1c6c7c1a8a65d024645832ee0ed61d9d2b",
+    "size": 6819097,
+    "notes": ""
+  },
+  "windows": {
+    "version": "0.6.0",
+    "url": "https://storage.googleapis.com/mapline-releases/updates/0.6.0/Mapline-0.6.0-setup.exe",
+    "sha256": "644a3cdd82b15321f409fb5ad1afcf11e7ef840651bf432baae0fe399b65282f",
+    "size": 7343616,
+    "notes": ""
+  }
+}
