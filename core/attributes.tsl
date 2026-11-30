@@ -1,4 +1,4 @@
-// SimpleMap core: a layer's attributes as a table (rows in any order,
+// Mapline core: a layer's attributes as a table (rows in any order,
 // values edited where they are) and filters that show only the features
 // whose field passes a test.
 //
@@ -61,14 +61,139 @@ public fn coordinateColumns(_ l: cartography.Layer) -> (Int, Int) {
     var lon = -1
     var lat = -1
     for (c, col) in l.columns.enumerated() {
-        let plain = col.name.lowercase().replace(" ", with: "").replace("_", with: "").replace("-", with: "")
-        if lon < 0 && ["lon", "long", "lng", "longitude"].contains(plain) {
+        let k = coordinateName(col.name)
+        if lon < 0 && k == "lon" {
             lon = c
-        } else if lat < 0 && ["lat", "latitude"].contains(plain) {
+        } else if lat < 0 && k == "lat" {
             lat = c
         }
     }
     (lon, lat)
+}
+
+/// The longitude and latitude columns a point layer keeps in step with
+/// its points (see `coordinateColumns`); (-1, -1) for other layers.
+public fn pointCoordinateColumns(_ l: cartography.Layer) -> (Int, Int) {
+    if l.kind != .vector || l.geomKind != .point {
+        return (-1, -1)
+    }
+    coordinateColumns(l)
+}
+
+/// Whether a column name is one a longitude or latitude goes by (lon,
+/// longitude, lat…): "lon", "lat", or "" for neither.
+public fn coordinateName(_ name: String) -> String {
+    let plain = name.trim().lowercase().replace(" ", with: "").replace("_", with: "").replace("-", with: "")
+    if ["lon", "long", "lng", "longitude"].contains(plain) {
+        return "lon"
+    }
+    if ["lat", "latitude"].contains(plain) {
+        return "lat"
+    }
+    ""
+}
+
+/// Why `name` can't name a column of `l` ("" when it can): it's empty, or
+/// another column (not `except`) has it, whatever the capitals.
+public fn columnNameProblem(_ l: cartography.Layer, _ name: String, except: Int) -> String {
+    let n = name.trim()
+    if n == "" {
+        return "A column needs a name"
+    }
+    for (c, col) in l.columns.enumerated() {
+        if c != except && col.name.lowercase() == n.lowercase() {
+            return "There's already a column called “{col.name}”"
+        }
+    }
+    ""
+}
+
+/// A column as another kind, and how many of its values couldn't be
+/// read as that kind (left empty). Numbers are read from text as typed
+/// (1,234.5 too), or, for a longitude or latitude (`coordinate`), in
+/// degrees, minutes and seconds as well; whole numbers are rounded.
+public fn convertedColumn(_ c: cartography.Column, kind: cartography.FieldKind, coordinate: Bool) -> (cartography.Column, Int) {
+    let n = c.count()
+    if kind == c.kind {
+        return (c, 0)
+    }
+    if kind == .text {
+        var texts: [String] = []
+        for r in 0..n {
+            texts.append(c.display(r))
+        }
+        return (cartography.textColumn(name: c.name, values: texts), 0)
+    }
+    let nan = 0.0 / 0.0
+    var nums: [Float] = []
+    var lost = 0
+    for r in 0..n {
+        var x = nan
+        if c.isNumeric() {
+            x = c.number(r)
+        } else {
+            let t = c.display(r).trim()
+            if t != "" {
+                if coordinate {
+                    x = parseCoordinate(t)
+                } else if let v = parseFloat(t.replace(",", with: "")).value() {
+                    x = v
+                }
+                if x != x || !x.isFinite {
+                    x = nan
+                    lost += 1
+                }
+            }
+        }
+        if kind == .int && x == x {
+            x = round(x)
+        }
+        nums.append(x)
+    }
+    (cartography.numberColumn(name: c.name, values: nums, whole: kind == .int), lost)
+}
+
+/// The width (points) a text column of the attribute table gets: as wide
+/// as its longest line in 12-point type, from 90 to 320 (longer lines wrap).
+public fn textColumnWidth(_ c: cartography.Column) -> Float {
+    var longest = c.name.count
+    for t in c.texts {
+        for line in t.split("\n") {
+            longest = max(longest, line.count)
+        }
+    }
+    min(max(Float(longest) * 6.8 + 24.0, 90.0), 320.0)
+}
+
+/// How many lines the tallest text of these rows takes in the attribute
+/// table, its text columns as wide as `widths` (one per column; numbers'
+/// are ignored): its line breaks, and lines too long wrapping. At most 6.
+public fn tableLines(_ l: cartography.Layer, rows: [Int], widths: [Float]) -> Int {
+    var most = 1
+    for (c, col) in l.columns.enumerated() {
+        if col.kind != .text || c >= widths.count {
+            continue
+        }
+        let perLine = max((widths[c] - 16.0) / 6.8, 4.0)
+        for r in rows {
+            if r < 0 || r >= col.texts.count {
+                continue
+            }
+            let t = col.texts[r]
+            if t.count < Int(perLine) && !t.contains("\n") {
+                continue
+            }
+            var n = 0
+            for line in t.split("\n") {
+                n += max(Int(ceil(Float(line.count) / perLine)), 1)
+            }
+            most = max(most, n)
+            if most >= 6 {
+                return 6
+            }
+        }
+    }
+    most
 }
 
 /// The tests a filter can make.

@@ -1,4 +1,4 @@
-// SimpleMap core: the workspace. A cartography Map, plus what the layers
+// Mapline core: the workspace. A cartography Map, plus what the layers
 // pane needs beside it: each layer's group, whether the user shows it, the
 // file it came from, and the groups (folders) with their open/shown state.
 //
@@ -175,6 +175,9 @@ public struct Workspace {
         nextId += 1
         map.add(layer)
         infos.append(LayerInfo(id: id, group: group, path: path, part: part))
+        if let i = indexOf(id) {
+            syncCoordinates(i)
+        }
         if group != "" {
             if groupIndex(group) == nil {
                 groups.append(Group(name: group))
@@ -567,18 +570,30 @@ public struct Workspace {
         }
     }
 
-    /// Works out the layer's made label texts again.
+    /// Works out the layer's made label texts again. Labels of a field
+    /// are cartography's own, unless a value has a `\n` typed in it: then
+    /// they're made here too, with line breaks.
     fn applyLabelTexts(_ i: Int) {
-        let t = infos[i].labelTemplate
+        var t = infos[i].labelTemplate
+        let field = map.layers[i].labels.field
+        if t == "" && field != "" && hasTypedBreaks(map.layers[i], field) {
+            t = fieldTemplate(field)
+        }
         map.layers[i].labelTexts = if t == "" { emptyTexts() } else { labelTextsFor(map.layers[i], template: t, idStart: infos[i].idStart) }
         map.version += 1
+    }
+
+    // Whether the layer's labels are made here (from a template, or a
+    // field with typed line breaks).
+    fn madeLabels(_ i: Int) -> Bool {
+        infos[i].labelTemplate != "" || !map.layers[i].labelTexts.isEmpty
     }
 
     /// Makes the label texts again for layers whose features changed in
     /// number (points added, rivers downloaded). Cheap otherwise.
     fn updateLabelTexts() {
         for i in 0..infos.count {
-            if infos[i].labelTemplate != "" && map.layers[i].labelTexts.count != map.layers[i].geoms.count {
+            if madeLabels(i) && map.layers[i].labelTexts.count != map.layers[i].geoms.count {
                 applyLabelTexts(i)
             }
         }
@@ -618,7 +633,7 @@ public struct Workspace {
             if f.role == placesRole() && f.shownRank != rank {
                 return true
             }
-            if f.labelTemplate != "" && l.labelTexts.count != l.geoms.count {
+            if (f.labelTemplate != "" || !l.labelTexts.isEmpty) && l.labelTexts.count != l.geoms.count {
                 return true
             }
             if f.filterField != "" && l.hidden.count != l.geoms.count {
@@ -706,12 +721,110 @@ public struct Workspace {
 
     /// A new, empty point layer with a name column, on top. Gives its id.
     fn newPointLayer(_ name: String) -> Int {
-        var l = cartography.Layer(name: name, crs: cartography.lonLat(), geomKind: .point)
+        newShapeLayer(name, kind: .point)
+    }
+
+    /// Adds an empty layer of points, lines or polygons, with a name
+    /// column its labels show; gives its id.
+    fn newShapeLayer(_ name: String, kind: cartography.GeomKind) -> Int {
+        var l = cartography.Layer(name: name, crs: cartography.lonLat(), geomKind: kind)
         l.columns = [cartography.textColumn(name: "name", values: [])]
-        l.style.symbol = cartography.defaultSymbol(.point, seed: nextId)
-        l.labels = cartography.LabelStyle(enabled: true, field: "name", placement: .right, distance: 3)
+        if kind == .point {
+            // Kept in step with the points (see syncCoordinates).
+            l.columns.append(cartography.numberColumn(name: "lon", values: []))
+            l.columns.append(cartography.numberColumn(name: "lat", values: []))
+        }
+        l.style.symbol = cartography.defaultSymbol(kind, seed: nextId)
+        l.labels = match kind {
+            .point -> cartography.LabelStyle(enabled: true, field: "name", placement: .right, distance: 3)
+            .line -> cartography.LabelStyle(enabled: true, field: "name")
+            .polygon -> cartography.LabelStyle(enabled: true, field: "name", placement: .center)
+        }
         l.modified = true
         addLayer(l)
+    }
+
+    /// Adds a line or polygon drawn on the map (its corners as longitude,
+    /// latitude, longitude, …) to a layer of that kind; gives its row (-1:
+    /// not such a layer, or too few corners: 2 for a line, 3 for a polygon).
+    fn addShape(_ id: Int, coords: [Float]) -> Int {
+        if let i = indexOf(id) {
+            let kind = map.layers[i].geomKind
+            if map.layers[i].kind != .vector || kind == .point || coords.count < (if kind == .line { 4 } else { 6 }) {
+                return -1
+            }
+            var pts = coords
+            if kind == .polygon {
+                // Rings end where they start.
+                pts.append(coords[0])
+                pts.append(coords[1])
+            }
+            let g = if kind == .line { cartography.lineGeometry(pts) } else { cartography.polygonGeometry([pts]) }
+            map.layers[i].addFeature(cartography.reprojected(g, from: cartography.lonLat(), to: map.layers[i].crs))
+            map.layers[i].modified = true
+            changed(i)
+            return map.layers[i].geoms.count - 1
+        }
+        -1
+    }
+
+    /// The corner of a line or polygon of a layer nearest a longitude and
+    /// latitude, within `within` map units: its row, part and place in the
+    /// part (counting corners, not numbers); nil if none is that near.
+    fn nearestCorner(_ id: Int, lon: Float, lat: Float, within: Float) -> (Int, Int, Int)? {
+        if let i = indexOf(id) {
+            let (x, y) = map.crs.fromWGS84(lon, lat)
+            var best = within * within
+            var found: (Int, Int, Int)? = nil
+            for (row, g) in map.layers[i].shapes.enumerated() {
+                if g.kind == .point || g.box.empty || x < g.box.minX - within || x > g.box.maxX + within || y < g.box.minY - within || y > g.box.maxY + within {
+                    continue
+                }
+                for (p, part) in g.parts.enumerated() {
+                    var k = 0
+                    while k + 1 < part.count {
+                        let dx = part[k] - x
+                        let dy = part[k + 1] - y
+                        if dx * dx + dy * dy <= best {
+                            best = dx * dx + dy * dy
+                            found = (row, p, k / 2)
+                        }
+                        k += 2
+                    }
+                }
+            }
+            return found
+        }
+        nil
+    }
+
+    /// Moves a corner of a line or polygon to a longitude and latitude (a
+    /// ring's first and last corner, being one, move together).
+    fn moveCorner(_ id: Int, row: Int, part: Int, corner: Int, lon: Float, lat: Float) {
+        if let i = indexOf(id) {
+            if row < 0 || row >= map.layers[i].geoms.count {
+                return
+            }
+            var g = map.layers[i].geoms[row]
+            if part < 0 || part >= g.parts.count || corner < 0 || corner * 2 + 1 >= g.parts[part].count {
+                return
+            }
+            let (x, y) = map.layers[i].crs.fromWGS84(lon, lat)
+            var pts = g.parts[part]
+            let last = pts.count / 2 - 1
+            let closed = g.kind == .polygon && last > 0 && pts[0] == pts[last * 2] && pts[1] == pts[last * 2 + 1]
+            pts[corner * 2] = x
+            pts[corner * 2 + 1] = y
+            if closed && (corner == 0 || corner == last) {
+                let other = if corner == 0 { last } else { 0 }
+                pts[other * 2] = x
+                pts[other * 2 + 1] = y
+            }
+            g.parts[part] = pts
+            map.layers[i].geoms[row] = cartography.makeGeometry(kind: g.kind, parts: g.parts, polygons: g.polygons)
+            map.layers[i].modified = true
+            changed(i)
+        }
     }
 
     /// Adds a point at a longitude and latitude to a point layer; gives its
@@ -735,12 +848,57 @@ public struct Workspace {
     // Writes a point's place into its layer's longitude and latitude
     // columns, if it has them, so they never disagree with the map.
     fn putCoordinates(_ i: Int, _ row: Int, _ lon: Float, _ lat: Float) {
-        let (x, y) = coordinateColumns(map.layers[i])
-        if x >= 0 {
-            map.layers[i].columns[x].set(row, to: cellValue(map.layers[i].columns[x], lon.formatted(decimals: 6)) ?? cartography.Value.null)
+        let (x, y) = pointCoordinateColumns(map.layers[i])
+        if x >= 0 && map.layers[i].columns[x].isNumeric() {
+            map.layers[i].columns[x].set(row, to: cartography.Value.num(value: lon))
         }
-        if y >= 0 {
-            map.layers[i].columns[y].set(row, to: cellValue(map.layers[i].columns[y], lat.formatted(decimals: 6)) ?? cartography.Value.null)
+        if y >= 0 && map.layers[i].columns[y].isNumeric() {
+            map.layers[i].columns[y].set(row, to: cartography.Value.num(value: lat))
+        }
+    }
+
+    /// Makes a point layer's longitude and latitude columns (lon, lat…)
+    /// decimal degrees read from its points, whatever they held: the points
+    /// are where they are, so the columns can't disagree with them. The
+    /// layer counts as changed only if a value did.
+    fn syncCoordinates(_ i: Int) {
+        let (x, y) = pointCoordinateColumns(map.layers[i])
+        if x < 0 && y < 0 {
+            return
+        }
+        let l = map.layers[i]
+        var lons: [Float] = []
+        var lats: [Float] = []
+        for g in l.geoms {
+            if g.isEmpty() || g.parts.isEmpty || g.parts[0].count < 2 {
+                lons.append(0.0 / 0.0)
+                lats.append(0.0 / 0.0)
+            } else {
+                let (lon, lat) = l.crs.toWGS84(g.parts[0][0], g.parts[0][1])
+                lons.append(lon)
+                lats.append(lat)
+            }
+        }
+        var differs = false
+        for (c, values) in [(x, lons), (y, lats)] {
+            if c < 0 {
+                continue
+            }
+            let col = l.columns[c]
+            if col.kind != .float {
+                differs = true
+            } else {
+                for (r, v) in values.enumerated() {
+                    let old = col.number(r)
+                    if (old != old) != (v != v) || (v == v && abs(old - v) > 0.0000001) {
+                        differs = true
+                    }
+                }
+            }
+            map.layers[i].columns[c] = cartography.numberColumn(name: col.name, values: values)
+        }
+        if differs {
+            map.layers[i].modified = true
         }
     }
 
@@ -757,6 +915,47 @@ public struct Workspace {
         }
     }
 
+    /// The longitudes and latitudes of points of a layer (lon, lat, … one
+    /// pair a row; NaN for a row with no point).
+    fn pointLonLats(_ id: Int, rows: [Int]) -> [Float] {
+        var out: [Float] = []
+        if let i = indexOf(id) {
+            let l = map.layers[i]
+            for r in rows {
+                if r < 0 || r >= l.geoms.count || l.geoms[r].isEmpty() || l.geoms[r].parts.isEmpty || l.geoms[r].parts[0].count < 2 {
+                    out.append(0.0 / 0.0)
+                    out.append(0.0 / 0.0)
+                } else {
+                    let (lon, lat) = l.crs.toWGS84(l.geoms[r].parts[0][0], l.geoms[r].parts[0][1])
+                    out.append(lon)
+                    out.append(lat)
+                }
+            }
+        }
+        out
+    }
+
+    /// Moves points of a layer by the same longitude and latitude from
+    /// where they were (`from`, as `pointLonLats` gives them): a drag.
+    fn movePoints(_ id: Int, rows: [Int], from: [Float], dLon: Float, dLat: Float) {
+        if let i = indexOf(id) {
+            if map.layers[i].kind != .vector || map.layers[i].geomKind != .point {
+                return
+            }
+            for (k, r) in rows.enumerated() {
+                if r < 0 || r >= map.layers[i].geoms.count || 2 * k + 1 >= from.count || from[2 * k] != from[2 * k] {
+                    continue
+                }
+                let lon = from[2 * k] + dLon
+                let lat = (from[2 * k + 1] + dLat).clamped(min: -89.9, max: 89.9)
+                map.layers[i].geoms[r] = cartography.reprojected(cartography.pointGeometry(lon, lat), from: cartography.lonLat(), to: map.layers[i].crs)
+                putCoordinates(i, r, lon, lat)
+            }
+            map.layers[i].modified = true
+            changed(i)
+        }
+    }
+
     /// Deletes features of a layer.
     fn deleteFeatures(_ id: Int, rows: [Int]) {
         if let i = indexOf(id) {
@@ -767,11 +966,148 @@ public struct Workspace {
         }
     }
 
+    /// Adds an empty column to a layer; "" when done, else why not.
+    fn addColumn(_ id: Int, name: String, kind: cartography.FieldKind) -> String {
+        if let i = indexOf(id) {
+            if map.layers[i].kind != .vector {
+                return "Only a layer of features has columns"
+            }
+            let problem = columnNameProblem(map.layers[i], name, except: -1)
+            if problem != "" {
+                return problem
+            }
+            // A longitude or latitude column of points: decimal degrees, filled in.
+            let k = coordinateName(name)
+            let point = map.layers[i].geomKind == .point
+            if point && k != "" {
+                let (x, y) = pointCoordinateColumns(map.layers[i])
+                if (k == "lon" && x >= 0) || (k == "lat" && y >= 0) {
+                    let has = map.layers[i].columns[if k == "lon" { x } else { y }].name
+                    return "“{has}” already holds the points' {if k == "lon" { "longitudes" } else { "latitudes" }}"
+                }
+            }
+            map.layers[i].addColumn(name: name.trim(), kind: if point && k != "" { cartography.FieldKind.float } else { kind })
+            syncCoordinates(i)
+            changed(i)
+            return ""
+        }
+        "There's no such layer"
+    }
+
+    /// Makes a column of a layer another kind (text, whole or decimal
+    /// numbers), converting its values; gives how many couldn't be
+    /// converted and were left empty (-1: no such column).
+    fn changeColumnKind(_ id: Int, column: Int, kind: cartography.FieldKind) -> Int {
+        if let i = indexOf(id) {
+            if column < 0 || column >= map.layers[i].columns.count {
+                return -1
+            }
+            if map.layers[i].columns[column].kind == kind {
+                return 0
+            }
+            let (px, py) = pointCoordinateColumns(map.layers[i])
+            if column == px || column == py {
+                // A point's longitude or latitude stays decimal degrees.
+                return 0
+            }
+            let (x, y) = coordinateColumns(map.layers[i])
+            let (col, lost) = convertedColumn(map.layers[i].columns[column], kind: kind, coordinate: column == x || column == y)
+            map.layers[i].columns[column] = col
+            map.layers[i].modified = true
+            changed(i)
+            return lost
+        }
+        -1
+    }
+
+    /// Puts a layer's columns in a new order: `order` lists the columns'
+    /// places now, in the order they're to be in (each once).
+    fn reorderColumns(_ id: Int, order: [Int]) {
+        if let i = indexOf(id) {
+            let cols = map.layers[i].columns
+            if order.count != cols.count {
+                return
+            }
+            for (k, c) in order.sorted().enumerated() {
+                if c != k {
+                    return
+                }
+            }
+            map.layers[i].columns = order.map { c in cols[c] }
+            map.layers[i].modified = true
+            changed(i)
+        }
+    }
+
+    /// Renames a column of a layer, and everything that goes by its name
+    /// with it (the style, labels, the filter); "" when done, else why not.
+    fn renameColumn(_ id: Int, column: Int, name: String) -> String {
+        if let i = indexOf(id) {
+            if column < 0 || column >= map.layers[i].columns.count {
+                return "There's no such column"
+            }
+            let problem = columnNameProblem(map.layers[i], name, except: column)
+            if problem != "" {
+                return problem
+            }
+            let old = map.layers[i].columns[column].name
+            if map.layers[i].kind == .vector && map.layers[i].geomKind == .point && coordinateName(old) != coordinateName(name) {
+                let (x, y) = pointCoordinateColumns(map.layers[i])
+                if column == x || column == y {
+                    return "“{old}” holds the points' {if column == x { "longitudes" } else { "latitudes" }}; it keeps its name"
+                }
+                return "“{name.trim()}” is kept for the points' {if coordinateName(name) == "lon" { "longitudes" } else { "latitudes" }}; add it as a new column"
+            }
+            let fresh = name.trim()
+            if old == fresh {
+                return ""
+            }
+            let was = old.lowercase()
+            map.layers[i].columns[column].name = fresh
+            if map.layers[i].style.field.lowercase() == was {
+                map.layers[i].style.field = fresh
+            }
+            if map.layers[i].style.sizeField.lowercase() == was {
+                map.layers[i].style.sizeField = fresh
+            }
+            if map.layers[i].style.rotationField.lowercase() == was {
+                map.layers[i].style.rotationField = fresh
+            }
+            if map.layers[i].labels.field.lowercase() == was {
+                map.layers[i].labels.field = fresh
+            }
+            infos[i].labelTemplate = renamedInTemplate(infos[i].labelTemplate, old: old, renamed: fresh)
+            if infos[i].filterField.lowercase() == was {
+                infos[i].filterField = fresh
+            }
+            map.layers[i].modified = true
+            changed(i)
+            return ""
+        }
+        "There's no such layer"
+    }
+
     /// Puts a value typed into a cell; false if it doesn't suit the column.
     fn setCell(_ id: Int, row: Int, column: Int, text: String) -> Bool {
         if let i = indexOf(id) {
             if column < 0 || column >= map.layers[i].columns.count || row < 0 || row >= map.layers[i].geoms.count {
                 return false
+            }
+            // A point's longitude or latitude moves the point.
+            let (x, y) = pointCoordinateColumns(map.layers[i])
+            if column == x || column == y {
+                let v = parseCoordinate(text)
+                if v != v || (column == x && abs(v) > 180.0) || (column == y && abs(v) > 90.0) {
+                    return false
+                }
+                let at = map.layers[i].columns
+                let lon = if column == x { v } else { at[x].number(row) }
+                let lat = if column == y { v } else { at[y].number(row) }
+                if lon != lon || lat != lat {
+                    return false
+                }
+                movePoint(id, row: row, lon: lon, lat: lat)
+                return true
             }
             if let v = cellValue(map.layers[i].columns[column], text) {
                 map.layers[i].columns[column].set(row, to: v)
@@ -787,7 +1123,7 @@ public struct Workspace {
     // filter worked out again.
     fn changed(_ i: Int) {
         map.refresh(i)
-        if infos[i].labelTemplate != "" {
+        if madeLabels(i) || map.layers[i].labels.field != "" {
             applyLabelTexts(i)
         }
         if infos[i].filterField != "" || infos[i].role == placesRole() {

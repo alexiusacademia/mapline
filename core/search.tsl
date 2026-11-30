@@ -1,4 +1,4 @@
-// SimpleMap core: finding places by name with OpenStreetMap's Nominatim
+// Mapline core: finding places by name with OpenStreetMap's Nominatim
 // (free, no key; at most one search a second, with a User-Agent naming
 // the app, as its usage policy asks).
 //
@@ -28,7 +28,7 @@ struct NominatimHit {
 }
 
 public fn userAgent() -> String {
-    "SimpleMap/0.1 (https://syncster.dev)"
+    "Mapline/0.5 (https://syncster.dev)"
 }
 
 /// The address that searches for `query`, giving at most `limit` places.

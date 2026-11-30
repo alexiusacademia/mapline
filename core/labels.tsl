@@ -1,8 +1,9 @@
-// SimpleMap core: label texts the app makes itself. A layer's label can
+// Mapline core: label texts the app makes itself. A layer's label can
 // be a field (cartography's own labels), a generated Id (1, 2, 3… in the
 // layer's order, from a chosen start), or a template mixing both, like
 // "{#}. {name} ({population})". Made texts go in the layer's
-// `labelTexts`, which cartography draws instead of a field.
+// `labelTexts`, which cartography draws instead of a field. A `\n` typed
+// in a value or a template is a line break.
 //
 // Author: Alexius Academia
 // Date: 2026-11-24
@@ -85,12 +86,59 @@ public fn labelTextsFor(_ layer: cartography.Layer, template: String, idStart: I
                 t += p.text
             }
         }
-        out.append(t.trim())
+        out.append(withLineBreaks(t).trim())
     }
     out
+}
+
+/// A text with each `\n` typed in it made a line break.
+public fn withLineBreaks(_ text: String) -> String {
+    text.replace("\\n", with: "\n")
+}
+
+/// Whether any value of a text column `field` of a layer has a `\n` typed
+/// in it (to be shown as a line break).
+public fn hasTypedBreaks(_ layer: cartography.Layer, _ field: String) -> Bool {
+    if let c = layer.columnIndex(field) {
+        if layer.columns[c].kind == .text {
+            for t in layer.columns[c].texts {
+                if t.contains("\\n") {
+                    return true
+                }
+            }
+        }
+    }
+    false
 }
 
 /// Whether a template uses the generated Id.
 public fn usesId(_ template: String) -> Bool {
     template.contains(idTemplate())
+}
+
+/// A template with its `{old}` fields (whatever their capitals) naming
+/// `renamed` instead, after a column is renamed.
+public fn renamedInTemplate(_ template: String, old: String, renamed: String) -> String {
+    var out = ""
+    let chars = template.characters
+    let lower = old.lowercase()
+    var i = 0
+    while i < chars.count {
+        if chars[i] == "\{" {
+            var j = i + 1
+            var name = ""
+            while j < chars.count && chars[j] != "}" {
+                name += chars[j]
+                j += 1
+            }
+            if j < chars.count && name.trim().lowercase() == lower {
+                out += "\{" + renamed + "}"
+                i = j + 1
+                continue
+            }
+        }
+        out += chars[i]
+        i += 1
+    }
+    out
 }

@@ -1,6 +1,7 @@
-// SimpleMap: adds a point to a point layer from its attribute table. The
-// place is typed as a longitude and latitude (decimal degrees, or degrees,
-// minutes and seconds like 15°05'32.4"N), and any of the layer's fields
+// Mapline: adds a point to a point layer from its attribute table. The
+// place is typed as a longitude and latitude: decimal degrees (degrees,
+// minutes and seconds like 15°05'32.4"N work there too), or degrees,
+// minutes and seconds in boxes of their own; and any of the layer's fields
 // can be filled in; the rest stay empty, to be filled in the table. A
 // layer's own longitude and latitude columns (a CSV's lon and lat) aren't
 // asked for again: they're filled in from the place.
@@ -16,6 +17,8 @@ view AddRowSheet(ws: bind core.Workspace, id: Int, onAdded: fn(Int)) {
     state lat = ""
     state values: [String] = []
     state problem = ""
+    // The place typed in degrees, minutes and seconds (boxes of their own).
+    state dms = false
 
     let i = ws.indexOf(id) ?? 0
     let layer = ws.map.layers[i]
@@ -23,23 +26,39 @@ view AddRowSheet(ws: bind core.Workspace, id: Int, onAdded: fn(Int)) {
 
     VStack(spacing: 12, alignment: .leading) {
         Text("Add a point to “{layer.name}”").font(size: 15, weight: .semibold)
-        Text("Decimal degrees, or degrees, minutes and seconds (15°05'32.4\"N).").font(size: 12).color(.secondary)
+        Picker(selection: dms, style: .segmented) {
+            Text("Decimal degrees").tag(false)
+            Text("Degrees, minutes, seconds").tag(true)
+        }
+        .frame(width: 340)
         Scroll {
             Grid(spacing: 8) {
                 GridRow {
                     Text("Longitude").gridColumnAlignment(.trailing)
-                    TextField("120.98", text: lon).frame(width: 220)
+                    if dms {
+                        DmsField(text: lon, latitude: false)
+                    } else {
+                        TextField("120.98", text: lon).frame(width: 220)
+                    }
                 }
                 GridRow {
                     Text("Latitude")
-                    TextField("14.60", text: lat).frame(width: 220)
+                    if dms {
+                        DmsField(text: lat, latitude: true)
+                    } else {
+                        TextField("14.60", text: lat).frame(width: 220)
+                    }
                 }
                 if values.count == layer.columns.count {
                     for (c, col) in layer.columns.enumerated() {
                         if c != coords.0 && c != coords.1 {
                             GridRow {
                                 Text(col.name)
-                                TextField(if col.isNumeric() { "number" } else { "" }, text: values[c]).frame(width: 220)
+                                if col.isNumeric() {
+                                    TextField("number", text: values[c]).frame(width: 220)
+                                } else {
+                                    TextField("", text: values[c], lines: 3).frame(width: 220)
+                                }
                             }
                         }
                     }
@@ -58,7 +77,7 @@ view AddRowSheet(ws: bind core.Workspace, id: Int, onAdded: fn(Int)) {
         }
     }
     .padding(16)
-    .frame(width: 400)
+    .frame(width: 440)
     .onAppear {
         if !loaded {
             loaded = true
@@ -84,7 +103,7 @@ view AddRowSheet(ws: bind core.Workspace, id: Int, onAdded: fn(Int)) {
         }
         var bad: [String] = []
         for (c, v) in values.enumerated() {
-            if v.trim() != "" && !ws.setCell(id, row: row, column: c, text: v.trim()) {
+            if v.trim() != "" && !ws.setCell(id, row: row, column: c, text: if ws.map.layers[ws.indexOf(id) ?? 0].columns[c].isNumeric() { v.trim() } else { v }) {
                 bad.append(ws.map.layers[ws.indexOf(id) ?? 0].columns[c].name)
             }
         }

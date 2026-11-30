@@ -1,17 +1,18 @@
-// SimpleMap — a simple map viewer. The layers pane on the left (basemap,
+// Mapline — a map viewer and editor. The layers pane on the left (basemap,
 // layers in groups, styles, the clicked feature); the map on the right,
 // with a place search above it; the mouse position and scale in the
 // status bar. Layers come from files (GeoJSON, Shapefile, GeoPackage,
 // KML, GPX, CSV, WKT, GeoTIFF, ASCII grids, SRTM), from a CSV of names
 // and coordinates (into a new layer or an existing one), or from a place
-// search. The whole map saves as a .smap project.
+// search. The whole map saves as a .mapline project (.smap, from when it
+// was SimpleMap, opens too).
 //
 // Author: Alexius Academia
 // Date: 2026-11-24
 import cartography
 import "core"
 
-app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["smap"]) {
+app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline", "smap"]) {
     // The map as it was when the app last ran: every change is kept.
     state ws = core.restoreSession(core.sessionFile())
     state pane = 290.0
@@ -49,16 +50,33 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     state tableUp = true
     state tablePicked: [Int] = []
     state tableKey = ""
+    // The table's layer's column names when last seen: a sort by a column's
+    // place is dropped when they're renamed or moved.
+    state tableColumns = ""
     state pickedKey = ""
     // The layer picked in the pane (its id; -1: none).
     state current = -1
+    // The layer clicked last, and when (to tell a double click).
+    state lastTapId = -1
+    state lastTap = 0.0
     // The tool the map's clicks go to: "" (identify), "measure" or "edit".
     state tool = ""
     state measurePts: [Float] = []
     state measureArea = false
     state editId = -1
     state editMode = "add"
+    // The point (row) being moved; for lines and polygons also the corner's
+    // part and place.
     state moving = -1
+    state movingPart = 0
+    state movingCorner = 0
+    // The corners of a line or polygon being drawn (lon, lat, lon, …).
+    state drawPts: [Float] = []
+    // Points being dragged: their layer's id (-1: none), rows, and where
+    // they were (lon, lat, … one pair a row).
+    state dragId = -1
+    state dragRows: [Int] = []
+    state dragFrom: [Float] = []
 
     HSplit(size: pane) {
         LayersPane(ws: ws, current: current, featureTitle: featureTitle, feature: feature,
@@ -118,7 +136,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             if tool == "edit" {
                 HStack(spacing: 10) {
                     Text("Editing {editName()}").font(size: 12, weight: .semibold)
-                    Picker(selection: editMode, style: .segmented, onChange: { moving = -1 }) {
+                    Picker(selection: editMode, style: .segmented, onChange: { resetEdit() }) {
                         Text("Add").tag("add")
                         Text("Move").tag("move")
                         Text("Delete").tag("delete")
@@ -126,7 +144,28 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                     .frame(width: 200)
                     Text(editHint()).font(size: 11).color(.secondary)
                     Spacer()
-                    Button("Done") { stopTool() }
+                    if editMode == "add" && editKind() != .point {
+                        Button("Undo") {
+                            if drawPts.count >= 2 {
+                                drawPts.removeLast()
+                                drawPts.removeLast()
+                                redrawMap()
+                            }
+                        }
+                        .disabled(drawPts.isEmpty)
+                        Button("Cancel") {
+                            drawPts = []
+                            redrawMap()
+                        }
+                        .disabled(drawPts.isEmpty)
+                        Button("Finish") { finishShape() }
+                            .tooltip("Add the {if editKind() == .line { "line" } else { "polygon" }} drawn")
+                            .disabled(drawPts.count < (if editKind() == .line { 4 } else { 6 }))
+                    }
+                    Button("Done") {
+                        finishShape()
+                        stopTool()
+                    }
                 }
                 .padding(horizontal: 8, vertical: 5)
                 .background(.highlight)
@@ -136,7 +175,10 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                                 onMouse: { lon, lat in
                 mouse = "{lat.formatted(decimals: 5)}°, {lon.formatted(decimals: 5)}°"
             }, onClickAt: { lon, lat, hit in clickAt(lon, lat, hit) },
-                                sketch: if tool == "measure" { measurePts } else { emptyPts() }, sketchClosed: measureArea) { hit in
+                                sketch: if tool == "measure" { measurePts } else if tool == "edit" { drawPts } else { emptyPts() },
+                                sketchClosed: if tool == "measure" { measureArea } else { editKind() == .polygon },
+                                canDrag: { hit in canDragPoint(hit) },
+                                onDrag: { hit, fromLon, fromLat, lon, lat, done in dragPoints(hit, lon - fromLon, lat - fromLat, done) }) { hit in
                 if tool == "" {
                     identify(hit)
                 }
@@ -164,8 +206,8 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         Text("1:{cartography.groupedNumber(ws.map.scaleDenominator())}")
     }
     .menuBar {
-        Menu("SimpleMap") {
-            MenuItem("About SimpleMap") { showAbout = true }
+        Menu("Mapline") {
+            MenuItem("About Mapline") { showAbout = true }
         }
         Menu("File") {
             MenuItem("New Map", shortcut: "cmd+n") { newMap() }
@@ -224,7 +266,9 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                 }
             }
             MenuDivider()
-            MenuItem("New Point Layer") { newPointLayer() }
+            MenuItem("New Point Layer") { newShapeLayer(.point) }
+            MenuItem("New Line Layer") { newShapeLayer(.line) }
+            MenuItem("New Polygon Layer") { newShapeLayer(.polygon) }
             MenuItem("Measure", shortcut: "cmd+m", checked: tool == "measure") { toggleMeasure() }
             MenuDivider()
             MenuItem("New Group", shortcut: "cmd+g") {
@@ -299,7 +343,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     // (asked about), or any file cartography reads.
     fn openPath(_ path: String) {
         let ext = path.fileExtension.lowercase()
-        if ext == "smap" {
+        if ext == "mapline" || ext == "smap" {
             if keepsUntitled("Open “{path.fileName}”?") {
                 openProjectAt(path)
             }
@@ -373,7 +417,8 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         if ws.dirty && !pending {
             pending = true
         }
-        if pending && stable >= 4 {
+        // (A drag is one change to undo, kept when it's let go.)
+        if pending && stable >= 4 && dragId < 0 {
             keep()
         }
     }
@@ -401,7 +446,24 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
 
     // A layer picked in the pane; an open table shows it instead.
     fn selectLayer(_ id: Int) {
+        // A second click on the same layer soon after (a double click)
+        // opens its attribute table.
+        let t = now()
+        let twice = id == lastTapId && t - lastTap < 0.4
+        lastTapId = if twice { -1 } else { id }
+        lastTap = t
         current = id
+        if twice && tableId != id {
+            if let i = ws.indexOf(id) {
+                if ws.map.layers[i].kind == .vector {
+                    if tool == "edit" {
+                        stopTool()
+                    }
+                    openTable(id)
+                }
+            }
+            return
+        }
         if tableId >= 0 && tableId != id {
             if let i = ws.indexOf(id) {
                 if ws.map.layers[i].kind == .vector {
@@ -427,6 +489,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     // The table's Add on Map: click-to-add on its layer, or stop.
     fn toggleAddOnMap() {
         if tool == "edit" && editId == tableId && editMode == "add" {
+            finishShape()
             stopTool()
         } else {
             if tool == "measure" {
@@ -436,6 +499,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             editId = tableId
             editMode = "add"
             moving = -1
+            drawPts = []
             ws.map.clearSelection()
         }
     }
@@ -480,6 +544,13 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         }
         if let i = ws.indexOf(tableId) {
             let l = ws.map.layers[i]
+            let names = "{tableId}:" + l.fieldNames().joined(separator: "|")
+            if names != tableColumns {
+                if tableColumns.hasPrefix("{tableId}:") {
+                    tableSort = -1
+                }
+                tableColumns = names
+            }
             let filtered = ws.infos[i].filterField != ""
             let key = "{tableId},{l.geoms.count},{tableSort},{tableUp},{if filtered { ws.map.version } else { 0 }}"
             if key != tableKey {
@@ -532,20 +603,52 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     fn stopTool() {
         tool = ""
         measurePts = []
+        drawPts = []
         redrawMap()
         moving = -1
         editId = -1
         ws.map.clearSelection()
     }
 
-    fn newPointLayer() {
-        var name = "Points"
+    fn newShapeLayer(_ kind: cartography.GeomKind) {
+        let base = match kind {
+            .point -> "Points"
+            .line -> "Lines"
+            .polygon -> "Polygons"
+        }
+        var name = base
         var n = 2
         while ws.map.layerIndex(named: name) != nil {
-            name = "Points {n}"
+            name = "{base} {n}"
             n += 1
         }
-        startEdit(ws.newPointLayer(name))
+        startEdit(ws.newShapeLayer(name, kind: kind))
+    }
+
+    // The kind of shapes of the layer being edited.
+    fn editKind() -> cartography.GeomKind {
+        if let i = ws.indexOf(editId) { ws.map.layers[i].geomKind } else { cartography.GeomKind.point }
+    }
+
+    // Forgets a move or drawing half done (the edit mode changed).
+    fn resetEdit() {
+        moving = -1
+        drawPts = []
+        ws.map.clearSelection()
+        redrawMap()
+    }
+
+    // Adds the line or polygon being drawn, if it has corners enough.
+    fn finishShape() {
+        if tool != "edit" || drawPts.isEmpty {
+            return
+        }
+        let row = ws.addShape(editId, coords: drawPts)
+        drawPts = []
+        redrawMap()
+        if row >= 0 && tableId == editId {
+            pickRow(row)
+        }
     }
 
     fn startEdit(_ id: Int) {
@@ -553,6 +656,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         editId = id
         editMode = "add"
         moving = -1
+        drawPts = []
         ws.map.clearSelection()
         openTable(id)
     }
@@ -562,8 +666,17 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     }
 
     fn editHint() -> String {
+        let kind = editKind()
+        if kind != .point {
+            let what = if kind == .line { "line" } else { "polygon" }
+            return match editMode {
+                "move" -> if moving < 0 { "Click a corner of a {what}, then where it goes" } else { "Now click where the corner goes" }
+                "delete" -> "Click a {what} to delete it"
+                _ -> if drawPts.isEmpty { "Click the map for the first corner" } else { "Click more corners, then Finish" }
+            }
+        }
         match editMode {
-            "move" -> if moving < 0 { "Click a point, then where it goes" } else { "Now click where it goes" }
+            "move" -> if moving < 0 { "Drag a point, or click it and then where it goes" } else { "Now click where it goes" }
             "delete" -> "Click a point to delete it"
             _ -> "Click the map to add a point; name it in the table below"
         }
@@ -590,6 +703,10 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                 onLayer = h.row
             }
         }
+        if ws.map.layers[at].geomKind != .point {
+            editShapes(at, lon, lat, onLayer)
+            return
+        }
         match editMode {
             "delete" -> {
                 if onLayer >= 0 {
@@ -615,6 +732,83 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                     // The new row, picked in the table, ready to be named.
                     pickRow(row)
                 }
+            }
+        }
+    }
+
+    // Whether a drag from this feature moves points: a selected point of a
+    // layer of points (not place names), or, while moving points, any point
+    // of the layer being edited.
+    fn canDragPoint(_ hit: cartography.Hit) -> Bool {
+        if tool == "measure" || hit.layer < 0 || hit.layer >= ws.map.layers.count {
+            return false
+        }
+        let l = ws.map.layers[hit.layer]
+        if l.kind != .vector || l.geomKind != .point || ws.infos[hit.layer].role != "" {
+            return false
+        }
+        l.selection.contains(hit.row) || (tool == "edit" && editMode == "move" && ws.infos[hit.layer].id == editId)
+    }
+
+    // A drag of points by a longitude and latitude from where it began:
+    // the selected points of the layer under it move together (just the one
+    // under it if it isn't selected), and follow the mouse until let go.
+    fn dragPoints(_ hit: cartography.Hit, _ dLon: Float, _ dLat: Float, _ done: Bool) {
+        if hit.layer < 0 || hit.layer >= ws.map.layers.count {
+            return
+        }
+        let id = ws.infos[hit.layer].id
+        if dragId != id {
+            let sel = ws.map.layers[hit.layer].selection
+            dragId = id
+            dragRows = if sel.contains(hit.row) { sel } else { [hit.row] }
+            dragFrom = ws.pointLonLats(id, rows: dragRows)
+            if !sel.contains(hit.row) {
+                ws.map.select(layer: hit.layer, rows: [hit.row])
+            }
+        }
+        ws.movePoints(id, rows: dragRows, from: dragFrom, dLon: dLon, dLat: dLat)
+        if done {
+            dragId = -1
+            dragRows = []
+            dragFrom = []
+            moving = -1
+            if tool == "" {
+                identify(hit)
+            }
+        }
+    }
+
+    // A click while editing a line or polygon layer (`at`); `onLayer` is
+    // the feature of the layer clicked on (-1: none).
+    fn editShapes(_ at: Int, _ lon: Float, _ lat: Float, _ onLayer: Int) {
+        match editMode {
+            "delete" -> {
+                if onLayer >= 0 {
+                    ws.deleteFeatures(editId, rows: [onLayer])
+                }
+            }
+            "move" -> {
+                if moving < 0 {
+                    // The nearest corner within about 12 points of the click.
+                    let within = 12.0 * cartography.unitsPerPoint(ws.map.vp)
+                    if let (row, part, corner) = ws.nearestCorner(editId, lon: lon, lat: lat, within: within) {
+                        moving = row
+                        movingPart = part
+                        movingCorner = corner
+                        ws.map.clearSelection()
+                        ws.map.select(layer: at, rows: [row])
+                    }
+                } else {
+                    ws.moveCorner(editId, row: moving, part: movingPart, corner: movingCorner, lon: lon, lat: lat)
+                    moving = -1
+                    ws.map.clearSelection()
+                }
+            }
+            _ -> {
+                drawPts.append(lon)
+                drawPts.append(lat)
+                redrawMap()
             }
         }
     }
@@ -807,7 +1001,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     }
 
     fn openProjectDialog() {
-        if let path = openFile(title: "Open a SimpleMap project", types: ["smap"]) {
+        if let path = openFile(title: "Open a Mapline project", types: ["mapline", "smap"]) {
             openPath(path)
         }
     }
@@ -839,8 +1033,8 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     }
 
     fn saveAs() {
-        let name = if ws.path == "" { "Map.smap" } else { ws.path.fileName }
-        if let path = saveFile(title: "Save the map", name: name, types: ["smap"]) {
+        let name = if ws.path == "" { "Map.mapline" } else { ws.path.fileName }
+        if let path = saveFile(title: "Save the map", name: name, types: ["mapline"]) {
             writeProject(path)
         }
     }
@@ -872,9 +1066,9 @@ fn emptyPts() -> [Float] {
 
 view AboutSheet() {
     VStack(spacing: 8) {
-        Text("SimpleMap").font(size: 20, weight: .bold)
-        Text("Version 0.4.0").color(.secondary)
-        Text("A simple map viewer: basemaps, layers from files and CSVs, styles and groups.")
+        Text("Mapline").font(size: 20, weight: .bold)
+        Text("Version 0.5.0").color(.secondary)
+        Text("Maps from your files and your own points, lines and polygons: basemaps, styles, labels, attributes and measuring.")
             .font(size: 12)
         Text("Alexius Academia")
         Link("syncster.dev", url: "https://syncster.dev")

@@ -1,8 +1,8 @@
-// SimpleMap: the style popover of a layer. Vector layers: one symbol for
+// Mapline: the style popover of a layer. Vector layers: one symbol for
 // all, a class per value of a field, or classes by a number field's
 // ranges; fill, outline, width, size and marker; opacity. Labels (their
 // own tab): a field, a generated Id or custom text mixing both; size,
-// color, bold, halo, a box, placement, offset, wrapping, turning along
+// color, bold, halo (its color and width), a box, placement, offset, wrapping, turning along
 // lines, fitting inside areas, and the scale they show from. Rasters: gray, a color ramp or hillshade, and opacity. Tile
 // layers: opacity. Every change shows on the map at once.
 //
@@ -35,6 +35,7 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
     state bold = false
     state halo = true
     state haloColor: Color = .rgb(255, 255, 255)
+    state haloWidth = 1.0
     state box = false
     state boxColor: Color = .rgb(255, 255, 255)
     state placement = cartography.LabelPlacement.above
@@ -216,6 +217,9 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
                             Toggle(isOn: halo) { apply() }
                             if halo {
                                 ColorPicker(color: haloColor) { apply() }
+                                Stepper(value: haloWidth, step: 0.5, from: 0.5, to: 6) { apply() }
+                                    .tooltip("How far the halo reaches around the letters")
+                                Text("pt").font(size: 11).color(.secondary)
                             }
                         }
                     }
@@ -328,6 +332,7 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
             bold = l.labels.bold
             halo = l.labels.halo
             haloColor = core.colorOf(l.labels.haloColor)
+            haloWidth = l.labels.haloWidth
             box = l.labels.background
             boxColor = core.colorOf(l.labels.backgroundColor)
             placement = l.labels.placement
@@ -400,6 +405,7 @@ view StyleEditor(ws: bind core.Workspace, id: Int) {
                 l.labels.bold = bold
                 l.labels.halo = halo
                 l.labels.haloColor = core.rgbaOf(haloColor)
+                l.labels.haloWidth = haloWidth
                 l.labels.background = box
                 // A box keeps its see-through look unless a color with its
                 // own opacity was picked.

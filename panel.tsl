@@ -1,4 +1,4 @@
-// SimpleMap: the layers pane on the left. The basemap picker on top, then
+// Mapline: the layers pane on the left. The basemap picker on top, then
 // the layers top-first, in folders (groups) that fold, hide and move
 // together. Each row has an eye to show or hide it, a swatch of its look,
 // its name and a style button; a right click gives its menu; rows and
@@ -141,7 +141,7 @@ view LayersPane(ws: bind core.Workspace, current: Int, featureTitle: String, fea
                         for f in feature {
                             HStack(alignment: .top) {
                                 Text(f.name).font(size: 11).color(.secondary).frame(width: 90, alignment: .leading)
-                                Text(f.value).font(size: 11)
+                                Text(core.withLineBreaks(f.value)).font(size: 11)
                                 Spacer()
                             }
                         }
@@ -199,6 +199,7 @@ view LayerRow(ws: bind core.Workspace, id: Int, selected: Bool, indent: Bool, os
     state targeted = false
     state styling = false
     state renaming = false
+    state editingColumns = false
     state newName = ""
 
     let i = ws.indexOf(id) ?? 0
@@ -252,10 +253,14 @@ view LayerRow(ws: bind core.Workspace, id: Int, selected: Bool, indent: Bool, os
         MenuItem("Style…") { styling = true }
         MenuItem("Attribute Table") { actions.table(id) }
             .disabled(layer.kind != .vector)
+        MenuItem("Columns…") { editingColumns = true }
+            .disabled(layer.kind != .vector)
         MenuItem("Filter…") { filtering = true }
             .disabled(layer.kind != .vector)
-        MenuItem("Edit Points") { actions.edit(id) }
-            .hidden(layer.kind != .vector || layer.geomKind != .point)
+        MenuItem(match layer.geomKind { .point -> "Edit Points"
+                                        .line -> "Edit Lines"
+                                        .polygon -> "Edit Polygons" }) { actions.edit(id) }
+            .hidden(layer.kind != .vector)
         MenuItem("Export…") { exportIt() }
             .disabled(layer.kind != .vector)
         MenuItem("Rename…") {
@@ -281,6 +286,9 @@ view LayerRow(ws: bind core.Workspace, id: Int, selected: Bool, indent: Bool, os
     }
     .sheet(isPresented: filtering) {
         FilterSheet(ws: ws, id: id)
+    }
+    .sheet(isPresented: editingColumns) {
+        ColumnsSheet(ws: ws, id: id)
     }
     .sheet(isPresented: renaming) {
         TextPrompt("Rename the layer", text: newName, confirmLabel: "Rename") {

@@ -1,4 +1,4 @@
-// SimpleMap: the sheet that imports points from a CSV. It shows the file's
+// Mapline: the sheet that imports points from a CSV. It shows the file's
 // columns with the name, longitude and latitude ones guessed, and puts the
 // points in a new layer or adds them to a point layer already on the map.
 //

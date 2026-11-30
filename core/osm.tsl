@@ -1,4 +1,4 @@
-// SimpleMap core: name layers from OpenStreetMap, downloaded on request
+// Mapline core: name layers from OpenStreetMap, downloaded on request
 // for the part of the map in view (through the Overpass API, keyless) and
 // kept on this Mac, so they work offline later; each download adds to
 // what's kept, and parts can be cleared again. Four kinds: river and
@@ -32,7 +32,7 @@ public struct OsmKind {
     maxArea: Float = 1.0
 }
 
-/// The kinds of name layers SimpleMap downloads.
+/// The kinds of name layers Mapline downloads.
 public fn osmKinds() -> [OsmKind] {
     [OsmKind(role: "rivers", name: "River names (OpenStreetMap)", title: "River and creek names", element: "way",
              filter: "[\"waterway\"~\"^(river|stream|canal)$\"][\"name\"]", kindTag: "waterway", file: "rivers.geojson", maxArea: 1.0),

@@ -1,4 +1,4 @@
-// SimpleMap core: tiles of your own. An XYZ tile address ({z}/{x}/{y}) or
+// Mapline core: tiles of your own. An XYZ tile address ({z}/{x}/{y}) or
 // a WMS service's layers, added as a layer of the list or kept as a
 // basemap of your own, offered with the others (in <data>/basemaps.json).
 //

@@ -1,0 +1,72 @@
+// Mapline: a longitude or latitude typed as degrees, minutes and
+// seconds in boxes of their own, with its hemisphere (N or S, E or W)
+// picked; what it makes ("15 5 32.4 N") goes into `text`, which
+// core.parseCoordinate reads. It starts from what `text` already holds.
+//
+// Author: Alexius Academia
+// Date: 2026-11-30
+import "core"
+
+view DmsField(text: bind String, latitude: Bool) {
+    state loaded = false
+    state d = ""
+    state m = ""
+    state s = ""
+    state hemi = ""
+
+    HStack(spacing: 4) {
+        TextField("0", text: d, onChange: { compose() }).frame(width: 52)
+        Text("°")
+        TextField("0", text: m, onChange: { compose() }).frame(width: 40)
+        Text("′")
+        TextField("0", text: s, onChange: { compose() }).frame(width: 60)
+        Text("″")
+        Picker(selection: hemi, style: .segmented, onChange: { compose() }) {
+            if latitude {
+                Text("N").tag("N")
+                Text("S").tag("S")
+            } else {
+                Text("E").tag("E")
+                Text("W").tag("W")
+            }
+        }
+        .frame(width: 70)
+    }
+    .onAppear {
+        if !loaded {
+            loaded = true
+            split()
+        }
+    }
+
+    // Degrees, minutes and seconds from the text, if it's a coordinate.
+    fn split() {
+        let v = core.parseCoordinate(text)
+        hemi = if latitude { if v < 0.0 { "S" } else { "N" } } else { if v < 0.0 { "W" } else { "E" } }
+        if v != v {
+            return
+        }
+        let a = abs(v)
+        var deg = floor(a)
+        var min = floor((a - deg) * 60.0)
+        var sec = round(((a - deg) * 60.0 - min) * 6000.0) / 100.0
+        if sec >= 60.0 {
+            sec = 0.0
+            min += 1.0
+        }
+        if min >= 60.0 {
+            min = 0.0
+            deg += 1.0
+        }
+        d = "{Int(deg)}"
+        m = "{Int(min)}"
+        s = if sec == round(sec) { "{Int(sec)}" } else { sec.formatted(decimals: 2) }
+    }
+
+    fn compose() {
+        // (An empty box is 0, so seconds are never read as minutes.)
+        let mm = if m.trim() == "" { "0" } else { m.trim() }
+        let ss = if s.trim() == "" { "0" } else { s.trim() }
+        text = if d.trim() == "" { "" } else { "{d.trim()} {mm} {ss} {hemi}" }
+    }
+}

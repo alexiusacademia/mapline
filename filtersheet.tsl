@@ -1,4 +1,4 @@
-// SimpleMap: the sheet that filters a layer: a field, a test and a value;
+// Mapline: the sheet that filters a layer: a field, a test and a value;
 // only the features that pass show on the map (and in its table).
 //
 // Author: Alexius Academia

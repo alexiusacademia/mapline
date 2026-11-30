@@ -1,4 +1,4 @@
-// SimpleMap core: a layer written to a file (GeoJSON, Shapefile,
+// Mapline core: a layer written to a file (GeoJSON, Shapefile,
 // GeoPackage, CSV, KML, GPX or WKT), with the Ids and label texts the app
 // makes for it as columns, so what's on the map is what's in the file.
 //

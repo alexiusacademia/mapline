@@ -1,4 +1,4 @@
-// SimpleMap core: points from a CSV of names and coordinates (name, lon,
+// Mapline core: points from a CSV of names and coordinates (name, lon,
 // lat, and any other columns), either as a new layer or added to a point
 // layer already on the map.
 //
@@ -61,7 +61,9 @@ fn pickField(_ fields: [String], _ wanted: [String]) -> String {
 
 /// The CSV as a point layer in longitude and latitude (WGS 84), named
 /// `name`, with a label from `nameField` if given. Rows whose coordinates
-/// aren't numbers are left out; their count is the second value.
+/// aren't numbers are left out; their count is the second value. The
+/// longitude and latitude columns become decimal degrees (numbers), however
+/// they were written.
 public fn csvLayer(_ text: String, name: String, nameField: String, lon: String, lat: String) -> Result<(cartography.Layer, Int)> {
     if lon == "" || lat == "" {
         return Result.failure(error: Error("choose the columns of the longitude and the latitude"))
@@ -90,6 +92,15 @@ public fn csvLayer(_ text: String, name: String, nameField: String, lon: String,
     if layer.geoms.isEmpty {
         return Result.failure(error: Error("no row has numbers in \"{lon}\" and \"{lat}\""))
     }
+    // The coordinates as decimal degrees, whatever way they were written.
+    var xs: [Float] = []
+    var ys: [Float] = []
+    for g in layer.geoms {
+        xs.append(g.parts[0][0])
+        ys.append(g.parts[0][1])
+    }
+    layer.columns[xc] = cartography.numberColumn(name: layer.columns[xc].name, values: xs)
+    layer.columns[yc] = cartography.numberColumn(name: layer.columns[yc].name, values: ys)
     layer.geomKind = .point
     layer.style.symbol = cartography.Symbol(fill: cartography.rgb(220, 60, 50), stroke: cartography.rgb(255, 255, 255), strokeWidth: 1.0, size: 9)
     if nameField != "" {

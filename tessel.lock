@@ -5,12 +5,12 @@ format = 1
 
 [[package]]
 name = "cartography"
-version = "0.2.0"
+version = "0.4.0"
 source = "index"
 repository = "https://github.com/alexiusacademia/cartography"
-tag = "v0.2.0"
-commit = "2c44ca985375275f32451f881d002819760b157d"
-checksum = "sha256:00b02a5dbaf99903a8699eb5da75fd87d6ec719b7e7c4df333133bc761704429"
+tag = "v0.4.0"
+commit = "a74495ce0ff14acb44f397398f6359cab4cb57be"
+checksum = "sha256:b53e07cb4e9d3915eff30799fef82558da7a05c5fba4e69c40edd9e632f95928"
 
 [package.dependencies]
 geodesy = "0.2"

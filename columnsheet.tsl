@@ -1,0 +1,201 @@
+// Mapline: a layer's columns, to rename them, change their kind (text,
+// whole numbers or decimal numbers; values are converted), put them in
+// another order and add new ones. Nothing changes until Save; a renamed
+// column takes the style, labels and filter that go by it along.
+//
+// Author: Alexius Academia
+// Date: 2026-11-30
+import cartography
+import "core"
+
+view ColumnsSheet(ws: bind core.Workspace, id: Int) {
+    state loaded = false
+    // The names of the layer's columns, as typed.
+    state names: [String] = []
+    // The columns' places now, in the order they're shown (and saved).
+    state order: [Int] = []
+    // The kinds chosen for the layer's columns ("text", "int", "float").
+    state current: [String] = []
+    // Columns to add: names and kinds ("text", "int", "float").
+    state added: [String] = []
+    state kinds: [String] = []
+    state problem = ""
+
+    let i = ws.indexOf(id) ?? 0
+    let layer = ws.map.layers[i]
+    // A point layer's longitude and latitude, kept in step with its points.
+    let coords = core.pointCoordinateColumns(layer)
+
+    VStack(spacing: 12, alignment: .leading) {
+        Text("Columns of “{layer.name}”").font(size: 15, weight: .semibold)
+        Text("Type over a name to rename its column (a style, labels or filter going by it follow), pick its kind (its values are converted); the arrows move it.")
+            .font(size: 12)
+            .color(.secondary)
+        Scroll {
+            Grid(spacing: 8) {
+                if names.count == layer.columns.count && order.count == layer.columns.count && current.count == layer.columns.count {
+                    for (k, c) in order.enumerated() {
+                        GridRow {
+                            if c == coords.0 || c == coords.1 {
+                                HStack(spacing: 6) {
+                                    Icon(.lock).color(.secondary)
+                                    Text(layer.columns[c].name)
+                                }
+                                .frame(width: 220, alignment: .leading)
+                                .tooltip("Read from the points; editing it in the table moves the point")
+                            } else {
+                                TextField(layer.columns[c].name, text: names[c]).frame(width: 220)
+                            }
+                            HStack(spacing: 6) {
+                                if c == coords.0 || c == coords.1 {
+                                    Text(if c == coords.0 { "Longitude" } else { "Latitude" })
+                                        .font(size: 12)
+                                        .color(.secondary)
+                                        .frame(width: 150, alignment: .leading)
+                                } else {
+                                    Picker(selection: current[c], style: .menu) {
+                                        Text("Text").tag("text")
+                                        Text("Whole number").tag("int")
+                                        Text("Decimal number").tag("float")
+                                    }
+                                    .frame(width: 150)
+                                }
+                                Icon(.arrowUp)
+                                    .color(if k > 0 { .primary } else { .separator })
+                                    .tooltip("Move up")
+                                    .onTap { step(k, by: -1) }
+                                Icon(.arrowDown)
+                                    .color(if k + 1 < order.count { .primary } else { .separator })
+                                    .tooltip("Move down")
+                                    .onTap { step(k, by: 1) }
+                            }
+                        }
+                    }
+                }
+                for (n, _a) in added.enumerated() {
+                    GridRow {
+                        TextField("new column", text: added[n]).frame(width: 220)
+                        HStack(spacing: 4) {
+                            Picker(selection: kinds[n], style: .menu) {
+                                Text("Text").tag("text")
+                                Text("Whole number").tag("int")
+                                Text("Decimal number").tag("float")
+                            }
+                            Icon(.close).tooltip("Don't add it").onTap { dropAdded(n) }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxHeight: 360)
+        Button("Add Column") {
+            added.append("")
+            kinds.append("text")
+        }
+        if problem != "" {
+            Text(problem).font(size: 11).color(.red)
+        }
+        HStack {
+            Spacer()
+            Button("Cancel") { dismiss() }
+            Button("Save") { save() }
+        }
+    }
+    .padding(16)
+    .frame(width: 540)
+    .onAppear {
+        if !loaded {
+            loaded = true
+            names = layer.fieldNames()
+            current = layer.columns.map { col in kindTag(col.kind) }
+            var o: [Int] = []
+            for c in 0..layer.columns.count {
+                o.append(c)
+            }
+            order = o
+        }
+    }
+
+    fn kindTag(_ k: cartography.FieldKind) -> String {
+        match k {
+            .int -> "int"
+            .float -> "float"
+            .text -> "text"
+        }
+    }
+
+    fn kindOf(_ tag: String) -> cartography.FieldKind {
+        if tag == "int" { cartography.FieldKind.int } else if tag == "float" { cartography.FieldKind.float } else { cartography.FieldKind.text }
+    }
+
+    // Swaps the column shown at `k` with the one above (-1) or below (1).
+    fn step(_ k: Int, by: Int) {
+        let j = k + by
+        if j < 0 || j >= order.count {
+            return
+        }
+        let c = order[k]
+        order[k] = order[j]
+        order[j] = c
+    }
+
+    fn dropAdded(_ n: Int) {
+        added.remove(at: n)
+        kinds.remove(at: n)
+    }
+
+    // Checks every name first (none empty, none twice), so nothing is
+    // half done; then renames and adds.
+    fn save() {
+        let all = names + added
+        for (n, name) in all.enumerated() {
+            let t = name.trim()
+            if t == "" {
+                problem = if n < names.count { "A column needs a name" } else { "A new column needs a name" }
+                return
+            }
+            for m in 0..n {
+                if all[m].trim().lowercase() == t.lowercase() {
+                    problem = "“{t}” is used twice"
+                    return
+                }
+            }
+        }
+        // Renames go through a name no column has, so swapping two names works.
+        let current = ws.map.layers[ws.indexOf(id) ?? 0].fieldNames()
+        var moved: [Int] = []
+        for (c, name) in names.enumerated() {
+            if c < current.count && name.trim() != current[c] {
+                let _r = ws.renameColumn(id, column: c, name: "··renaming column {c}··")
+                moved.append(c)
+            }
+        }
+        for c in moved {
+            let e = ws.renameColumn(id, column: c, name: names[c])
+            if e != "" {
+                problem = e
+                return
+            }
+        }
+        // Kinds before the order changes, while the places still hold.
+        var lost = 0
+        for (c, tag) in current.enumerated() {
+            let n = ws.changeColumnKind(id, column: c, kind: kindOf(tag))
+            if n > 0 {
+                lost += n
+            }
+        }
+        ws.reorderColumns(id, order: order)
+        for (n, name) in added.enumerated() {
+            let e = ws.addColumn(id, name: name, kind: kindOf(kinds[n]))
+            if e != "" {
+                problem = e
+                return
+            }
+        }
+        if lost > 0 {
+            showNotice("{lost} value{if lost == 1 { "" } else { "s" }} couldn't be read as numbers and were left empty (Edit → Undo brings them back)")
+        }
+        dismiss()
+    }
+}

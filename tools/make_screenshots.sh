@@ -14,30 +14,30 @@ TESSEL=${TESSEL:-$HOME/.tessel/versions/v0.25.0/tessel}
 OUT=$PWD/build/shots
 SHOTS=$PWD/website/assets/screenshots
 mkdir -p "$OUT" "$SHOTS"
-export SIMPLEMAP_DATA="$OUT/data"
-rm -rf "$SIMPLEMAP_DATA"
-"$TESSEL" build . -o build/simplemap >/dev/null
+export MAPLINE_DATA="$OUT/data"
+rm -rf "$MAPLINE_DATA"
+"$TESSEL" build . -o build/mapline >/dev/null
 "$TESSEL" run tools/shots "$OUT" "$1"
 S=$PWD/samples
 
 shot() { # shot <name> <script>
-    rm -f "$SIMPLEMAP_DATA/session.smap"
+    rm -f "$MAPLINE_DATA/session.mapline"
     TESSEL_SCRIPT="size 1200 780; wait 0.5
 $2
-snapshot $OUT/$1.png" ./build/simplemap > "$OUT/$1.log" 2>&1 || true
+snapshot $OUT/$1.png" ./build/mapline > "$OUT/$1.log" 2>&1 || true
     sips -s format jpeg -s formatOptions 82 --resampleWidth 1600 "$OUT/$1.png" --out "$SHOTS/$1.jpg" >/dev/null
     echo "$SHOTS/$1.jpg"
 }
 
-shot cities "open \"$OUT/cities.smap\"; wait 5
+shot cities "open \"$OUT/cities.mapline\"; wait 5
 rightclick \"Cities\"; click \"Attribute Table\"; wait 1"
-shot world "open \"$OUT/world.smap\"; wait 1
+shot world "open \"$OUT/world.mapline\"; wait 1
 menu \"View\" \"Legend\"; wait 1"
-shot rivers "open \"$OUT/rivers.smap\"; wait 8"
-shot measure "open \"$OUT/measure.smap\"; wait 6
+shot rivers "open \"$OUT/rivers.mapline\"; wait 8"
+shot measure "open \"$OUT/measure.mapline\"; wait 6
 click \"Measure\"; click \"Area\"
 click 560 260; click 720 230; click 860 330; click 820 520; click 600 500; wait 1"
-shot style "open \"$OUT/world.smap\"; wait 1
+shot style "open \"$OUT/world.mapline\"; wait 1
 rightclick \"Countries\"; click \"Style…\"; wait 0.5; click \"Labels\"; wait 0.5"
-shot csv "open \"$OUT/measure.smap\"; wait 4
+shot csv "open \"$OUT/measure.mapline\"; wait 4
 answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 1"

@@ -1,4 +1,4 @@
-// Draws SimpleMap's icon: three map layers stacked like sheets, the top
+// Draws Mapline's icon: three map layers stacked like sheets, the top
 // one with a river and a road, and a pin on it. Run from the project
 // folder with `tessel run tools/make_icon.tsl`; it writes icon.png, which
 // `tessel build --bundle` makes the app's icon.

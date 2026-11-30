@@ -1,4 +1,4 @@
-// SimpleMap: the sheet that adds tiles of your own: an XYZ address, or a
+// Mapline: the sheet that adds tiles of your own: an XYZ address, or a
 // WMS service's layers (asked of the service). They go on the map as a
 // layer, or are kept as a basemap of your own.
 //

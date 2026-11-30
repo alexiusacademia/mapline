@@ -1,4 +1,4 @@
-// SimpleMap core: the project file (.smap), JSON. It keeps the basemap,
+// Mapline core: the project file (.mapline; .smap before), JSON. It keeps the basemap,
 // the groups, the view, and each layer's style with where it came from:
 // the file it was read from, or (for layers made in the app, or changed
 // since they were read) its features as GeoJSON inside the project.
@@ -41,7 +41,7 @@ public struct SavedLayer {
 }
 
 public struct SavedProject {
-    program: String = "SimpleMap"
+    program: String = "Mapline"
     format: Int = 1
     /// In the automatic session copy: the project file it mirrors, if any.
     projectPath: String = ""
@@ -106,8 +106,9 @@ public fn saveProject(_ ws: Workspace, _ path: String) -> Error? {
 public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Workspace, [String])> {
     let r: Result<SavedProject> = decodeJson(text)
     let p = try r
-    if p.program != "SimpleMap" {
-        return Result.failure(error: Error("it isn't a SimpleMap project"))
+    // (SimpleMap was the app's name before.)
+    if p.program != "Mapline" && p.program != "SimpleMap" {
+        return Result.failure(error: Error("it isn't a Mapline project"))
     }
     var ws = Workspace()
     if p.basemapSource.url != "" && basemapSources().first(where: { b in b.name == p.basemap }) == nil {
@@ -223,27 +224,53 @@ public fn openProject(_ path: String) -> Result<(Workspace, [String])> {
     workspaceFromJson(text, path: path)
 }
 
-/// The files SimpleMap opens as layers.
+/// The files Mapline opens as layers.
 public fn layerFileTypes() -> [String] {
     ["geojson", "json", "shp", "gpkg", "kml", "kmz", "gpx", "csv", "tsv", "wkt", "tif", "tiff", "asc", "hgt"]
 }
 
 // ----- the automatic session -----
 
-/// The folder SimpleMap keeps its own files in: Application Support, or
-/// $SIMPLEMAP_DATA (for test runs, so they leave the user's map alone).
+/// The folder Mapline keeps its own files in: Application Support, or
+/// $MAPLINE_DATA (for test runs, so they leave the user's map alone).
 public fn dataFolder() -> String {
-    let own = environment(name: "SIMPLEMAP_DATA") ?? ""
+    let own = environment(name: "MAPLINE_DATA") ?? ""
     if own != "" {
         let _made = createFolder(path: own)
         return own
     }
-    appDataFolder("SimpleMap")
+    let folder = appDataFolder("Mapline")
+    takeOldFiles(folder)
+    folder
+}
+
+/// The first time Mapline runs, the files SimpleMap (its name before)
+/// kept are copied into Mapline's folder: the map as it was left, the
+/// downloaded names and the basemaps of your own. The old folder is left
+/// as it was.
+public fn takeOldFiles(_ folder: String) {
+    if fileExists(path: joinPath(folder, "session.mapline")) || !folder.hasSuffix("Mapline") {
+        return
+    }
+    let old = folder.replace("Mapline", with: "SimpleMap")
+    if !isFolder(path: old) {
+        return
+    }
+    for name in listFolder(path: old) ?? [] {
+        let from = joinPath(old, name)
+        if isFolder(path: from) {
+            continue
+        }
+        let to = if name == "session.smap" { "session.mapline" } else { name }
+        if !fileExists(path: joinPath(folder, to)) {
+            let _copied = copyFile(from: from, to: joinPath(folder, to))
+        }
+    }
 }
 
 /// Where the map is kept between runs of the app.
 public fn sessionFile() -> String {
-    joinPath(dataFolder(), "session.smap")
+    joinPath(dataFolder(), "session.mapline")
 }
 
 /// Keeps the map in `file` (and in its project file, if it has one).

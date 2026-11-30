@@ -1,4 +1,4 @@
-// Makes data/places.geojson for SimpleMap's offline place names from
+// Makes data/places.geojson for Mapline's offline place names from
 // Natural Earth's 1:10m populated places (simple), public domain:
 //   tessel run tools/places <folder with ne_10m_populated_places_simple.shp>
 // Keeps the name, country, population and scale rank, most important

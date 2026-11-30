@@ -1,4 +1,4 @@
-// SimpleMap core: measuring on the map. Distances along geodesics and
+// Mapline core: measuring on the map. Distances along geodesics and
 // areas of geodesic polygons on the WGS 84 ellipsoid (Karney's method,
 // from the geodesy package), so they're right at any scale and latitude.
 //

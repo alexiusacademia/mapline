@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  SimpleMap's website. A static page: no build step, no dependencies.
+  Mapline's website. A static page: no build step, no dependencies.
   Netlify deploys it whenever main is pushed. The download cards are
   filled from downloads.json.
 
@@ -13,9 +13,9 @@
   <meta name="author" content="Alexius Academia">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#145a6e">
-  <title>SimpleMap</title>
-  <meta name="description" content="SimpleMap is a simple map viewer for the desktop: layers in a pane, the map beside it. Open GeoJSON, shapefiles, KML, GPX and CSVs of coordinates, style and label them, add place, river and road names, measure, filter, and keep every change.">
-  <meta property="og:title" content="SimpleMap — a simple map viewer">
+  <title>Mapline</title>
+  <meta name="description" content="Mapline is a map viewer and editor for the desktop: layers in a pane, the map beside it. Open GeoJSON, shapefiles, KML, GPX and CSVs of coordinates, style and label them, add place, river and road names, measure, filter, and keep every change.">
+  <meta property="og:title" content="Mapline — a map viewer and editor">
   <meta property="og:description" content="Layers in a pane, the map beside it. Open your files and CSVs, style and label them, add names from OpenStreetMap, measure, and every change is kept.">
   <meta property="og:image" content="assets/screenshots/cities.jpg">
   <link rel="icon" type="image/png" href="assets/favicon.png">
@@ -26,7 +26,7 @@
     <div class="wrap bar">
       <a class="brand" href="#">
         <img src="assets/icon.png" alt="" width="32" height="32">
-        <span>SimpleMap</span>
+        <span>Mapline</span>
       </a>
       <nav>
         <a href="#features">Features</a>
@@ -41,10 +41,10 @@
   <main>
     <section class="hero">
       <div class="wrap">
-        <img class="hero-icon" src="assets/icon.png" alt="SimpleMap's icon: stacked map layers with a red pin" width="112" height="112">
+        <img class="hero-icon" src="assets/icon.png" alt="Mapline's icon: stacked map layers with a red pin" width="112" height="112">
         <h1>Your places on a map, simply.</h1>
         <p class="lead">
-          SimpleMap puts your layers in a pane and the map beside them. Drop in a shapefile,
+          Mapline puts your layers in a pane and the map beside them. Drop in a shapefile,
           a GeoJSON or a CSV of names and coordinates, color and label it, add place, river and
           road names, measure a distance or an area, and close the app: everything is just as
           you left it next time.
@@ -55,7 +55,7 @@
         </div>
         <figure class="hero-shot">
           <img src="assets/screenshots/cities.jpg" width="1600" height="1040"
-               alt="SimpleMap showing Philippine cities colored and sized by population, labeled 1. Manila, 3. Cebu City and so on with generated Ids, over a gray basemap with offline place names, and the cities' attribute table under the map">
+               alt="Mapline showing Philippine cities colored and sized by population, labeled 1. Manila, 3. Cebu City and so on with generated Ids, over a gray basemap with offline place names, and the cities' attribute table under the map">
         </figure>
       </div>
     </section>
@@ -108,7 +108,7 @@
           <div class="words">
             <span class="num">1</span>
             <h3>Bring in a CSV</h3>
-            <p>Import CSV… reads a list of places. SimpleMap guesses which columns hold the name, longitude and latitude; change them if it guessed wrong, and choose a new layer or one already on the map.</p>
+            <p>Import CSV… reads a list of places. Mapline guesses which columns hold the name, longitude and latitude; change them if it guessed wrong, and choose a new layer or one already on the map.</p>
           </div>
           <img src="assets/screenshots/csv.jpg" width="1600" height="1040" loading="lazy"
                alt="The Import points from a CSV sheet over a map of Manila Bay: Name, Longitude and Latitude columns picked, a new layer called ph-cities">
@@ -169,7 +169,7 @@
     <section class="limits" id="limits">
       <div class="wrap narrow">
         <h2>What it doesn't do</h2>
-        <p class="sub">SimpleMap is a viewer with a few handy tools, not a full GIS.</p>
+        <p class="sub">Mapline is a viewer with a few handy tools, not a full GIS.</p>
         <ul>
           <li>No editing of lines and areas: points can be added, moved and deleted; other shapes come from files.</li>
           <li>No analysis tools such as buffers, overlays or joins.</li>
@@ -183,7 +183,7 @@
     <section class="downloads band" id="download">
       <div class="wrap">
         <h2>Download</h2>
-        <p class="sub" id="version-line">SimpleMap runs on macOS and Windows.</p>
+        <p class="sub" id="version-line">Mapline runs on macOS and Windows.</p>
         <div class="cards" id="cards">
           <!-- Filled by the script below from downloads.json -->
         </div>
@@ -224,7 +224,7 @@
       }
       const version = (data.macos || data.windows || {}).version
       if (version) {
-        document.getElementById('version-line').textContent = 'Version ' + version + '. SimpleMap runs on macOS and Windows.'
+        document.getElementById('version-line').textContent = 'Version ' + version + '. Mapline runs on macOS and Windows.'
       }
     }
 

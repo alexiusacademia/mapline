@@ -1,7 +1,7 @@
-# SimpleMap's website
+# Mapline's website
 
-https://simplemap.syncster.dev — plain HTML and CSS, nothing to build.
-Netlify (project `simplemap-syncster`) deploys this folder whenever `main`
+https://mapline.syncster.dev — plain HTML and CSS, nothing to build.
+Netlify (project `mapline-syncster`) deploys this folder whenever `main`
 is pushed to GitHub.
 
 - `index.html`: the page; `privacy.html`: what the app sends to whom.

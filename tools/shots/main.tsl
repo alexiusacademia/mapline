@@ -1,6 +1,6 @@
 // Makes the map projects the website's screenshots open: run by
 // tools/make_screenshots.sh as `tessel run tools/shots <out> <rivers.json>`
-// from the project folder. Each scene is a .smap in <out>; river names
+// from the project folder. Each scene is a .mapline in <out>; river names
 // for the river scene come from an Overpass answer saved beforehand.
 //
 // Author: Alexius Academia
@@ -56,7 +56,7 @@ fn main() {
     ph.setLabelText(cid, template: "\{#}. \{name}", idStart: 1)
     let mine = ph.newGroup("My data")
     ph.setGroup(cid, mine)
-    save(framed(ph, lon: 122.6, lat: 11.6, scale: 9000000.0), joinPath(out, "cities.smap"))
+    save(framed(ph, lon: 122.6, lat: 11.6, scale: 9000000.0), joinPath(out, "cities.mapline"))
 
     // 2. The world by continent, with rivers, a legend and a filter.
     var world = core.startWorkspace(basemap: "None")
@@ -73,7 +73,7 @@ fn main() {
     rivers.name = "Rivers"
     rivers.style.symbol = cartography.Symbol(stroke: cartography.rgb(40, 110, 200), strokeWidth: 1.4)
     let _r = world.addLayer(rivers, path: joinPath(samples, "rivers.geojson"))
-    save(framed(world, lon: 20.0, lat: 15.0, scale: 120000000.0), joinPath(out, "world.smap"))
+    save(framed(world, lon: 20.0, lat: 15.0, scale: 120000000.0), joinPath(out, "world.mapline"))
 
     // 3. River names from OpenStreetMap over imagery, bending along the rivers.
     var water = core.startWorkspace(basemap: "Esri Shaded Relief (no names)")
@@ -83,9 +83,9 @@ fn main() {
     let _gone = deleteFile(file)
     let _a = water.addOsm(core.riversKind(), parsed, file: file)
     let _o = water.addPlaceNames(online: false)
-    save(framed(water, lon: 120.70, lat: 15.00, scale: 120000.0), joinPath(out, "rivers.smap"))
+    save(framed(water, lon: 120.70, lat: 15.00, scale: 120000.0), joinPath(out, "rivers.mapline"))
 
     // 4. Measuring around Manila Bay on OpenStreetMap.
     var bay = core.startWorkspace(basemap: "OpenStreetMap")
-    save(framed(bay, lon: 120.85, lat: 14.55, scale: 600000.0), joinPath(out, "measure.smap"))
+    save(framed(bay, lon: 120.85, lat: 14.55, scale: 600000.0), joinPath(out, "measure.mapline"))
 }

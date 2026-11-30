@@ -1,4 +1,4 @@
-# SimpleMap roadmap
+# Mapline roadmap
 
 ## 0.2 — polish
 - [x] Curved labels read the right way up (cartography#1, fixed in cartography 0.2.0); river and road names bend along their lines
@@ -20,6 +20,6 @@
 ## 1.0 — release
 - [x] Icon (tools/make_icon.tsl); offline place names compiled in, so packages need no data folder
 - [ ] Signed and notarized macOS build (unsigned bundle builds); Windows installer (builds, unsigned)
-- [ ] simplemap.syncster.dev, install stats
+- [ ] mapline.syncster.dev, install stats
 
 Uses cartography 0.2.0 from the package index (published 2026-11-29).

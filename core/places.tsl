@@ -1,4 +1,4 @@
-// SimpleMap core: place names as a layer of the list, from two sources.
+// Mapline core: place names as a layer of the list, from two sources.
 // Online: Esri's transparent tiles of place names and borders (keyless),
 // for any basemap that has no names of its own. Offline: Natural Earth's
 // 7,342 populated places (public domain) in data/places.csv, drawn by

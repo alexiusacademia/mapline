@@ -1,4 +1,4 @@
-// SimpleMap core: moving colors between cartography's Rgba and Tessel's
+// Mapline core: moving colors between cartography's Rgba and Tessel's
 // Color (what a ColorPicker edits).
 //
 // Author: Alexius Academia

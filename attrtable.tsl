@@ -1,9 +1,11 @@
-// SimpleMap: a layer's attribute table, under the map. Rows are the
+// Mapline: a layer's attribute table, under the map. Rows are the
 // layer's features (those its filter shows), in its order or sorted by a
 // column's title; selected rows are selected on the map, a double-click
-// zooms to the feature, and a double-click on a cell edits its value.
+// opens the feature's values in a sheet (text in fields of several lines);
+// a double-click on a number edits it in its cell (a point's lon or lat
+// moves it).
 // A point layer's table adds points: typed in (Add Row…) or by clicking
-// the map (Add on Map).
+// the map (Add on Map); a line or polygon layer's draws them (Draw on Map). Columns… renames columns and adds new ones.
 //
 // Author: Alexius Academia
 // Date: 2026-11-29
@@ -14,18 +16,26 @@ view AttributeTable(ws: bind core.Workspace, id: Int, order: [Int], sortColumn: 
                     picked: bind [Int], addingOnMap: Bool, onAddOnMap: fn(), onAdded: fn(Int),
                     onSort: fn(), onClose: fn()) {
     state addingRow = false
+    state editingColumns = false
+    // The feature (its row in the layer) being edited in a sheet.
+    state editingRow = false
+    state rowEdited = 0
 
     let i = ws.indexOf(id) ?? 0
     let layer = ws.map.layers[i]
     let info = ws.infos[i]
     let withId = core.usesId(info.labelTemplate)
     let points = layer.kind == .vector && layer.geomKind == .point
+    // Text columns as wide as their text (up to a point; then it wraps), and
+    // rows as tall as the tallest text needs: Tessel's rows share a height.
+    let widths = layer.columns.map { col in if col.kind == .text { core.textColumnWidth(col) } else { 120.0 } }
+    let rowHeight = 24.0 + 15.0 * Float(core.tableLines(layer, rows: order, widths: widths) - 1)
 
     VStack(spacing: 0) {
         HStack(spacing: 8) {
             Icon(.table).color(.secondary)
             Text(layer.name).font(size: 12, weight: .semibold)
-            Text(if order.count == layer.geoms.count { "{layer.geoms.count} features" } else { "{order.count} of {layer.geoms.count} features (filtered)" })
+            Text(if order.count == layer.geoms.count { "{layer.geoms.count} feature{if layer.geoms.count == 1 { "" } else { "s" }}" } else { "{order.count} of {layer.geoms.count} features (filtered)" })
                 .font(size: 11)
                 .color(.secondary)
             if !picked.isEmpty {
@@ -35,9 +45,13 @@ view AttributeTable(ws: bind core.Workspace, id: Int, order: [Int], sortColumn: 
             if points {
                 Button("Add Row…") { addingRow = true }
                     .tooltip("Add a point by its longitude and latitude")
-                Button(if addingOnMap { "Stop Adding" } else { "Add on Map" }) { onAddOnMap() }
-                    .tooltip("Click the map to add points to this layer")
             }
+            if layer.kind == .vector {
+                Button(if addingOnMap { "Stop Adding" } else if points { "Add on Map" } else { "Draw on Map" }) { onAddOnMap() }
+                    .tooltip(if points { "Click the map to add points to this layer" } else { "Click the map corner by corner to draw on this layer" })
+            }
+            Button("Columns…") { editingColumns = true }
+                .tooltip("Rename columns, or add new ones")
             Button("Zoom to Selected") { zoomToPicked() }
                 .disabled(picked.isEmpty)
             Button("Delete Selected") { deletePicked() }
@@ -46,22 +60,28 @@ view AttributeTable(ws: bind core.Workspace, id: Int, order: [Int], sortColumn: 
         }
         .padding(horizontal: 8, vertical: 4)
         Divider()
-        Table(rows: order.count, selection: picked, sortColumn: sortColumn, ascending: ascending, onSort: { onSort() },
-              onOpen: { r in zoomToRow(r) }) {
+        Table(rows: order.count, rowHeight: rowHeight, selection: picked, sortColumn: sortColumn, ascending: ascending, onSort: { onSort() },
+              onOpen: { r in editRow(r) }) {
             if withId {
                 TableColumn("Id", width: 60, alignment: .trailing) { r in
                     Text("{info.idStart + rowAt(r)}").font(size: 12)
                 }
             }
+            // Numbers are edited in their cells; text (which can run to
+            // several lines) in the feature's sheet, from a double-click.
             for (c, col) in layer.columns.enumerated() {
-                if layer.columns.count > 5 {
-                    TableColumn(col.name, width: 120, alignment: if col.isNumeric() { .trailing } else { .leading },
-                                onEdit: { r, text in edit(r, c, text) }) { r in
-                        Text(layer.columns[c].display(rowAt(r))).font(size: 12)
+                if col.isNumeric() {
+                    if layer.columns.count > 5 {
+                        TableColumn(col.name, width: 120, alignment: .trailing, onEdit: { r, text in edit(r, c, text) }) { r in
+                            Text(layer.columns[c].display(rowAt(r))).font(size: 12)
+                        }
+                    } else {
+                        TableColumn(col.name, alignment: .trailing, onEdit: { r, text in edit(r, c, text) }) { r in
+                            Text(layer.columns[c].display(rowAt(r))).font(size: 12)
+                        }
                     }
                 } else {
-                    TableColumn(col.name, alignment: if col.isNumeric() { .trailing } else { .leading },
-                                onEdit: { r, text in edit(r, c, text) }) { r in
+                    TableColumn(col.name, width: widths[c]) { r in
                         Text(layer.columns[c].display(rowAt(r))).font(size: 12)
                     }
                 }
@@ -72,11 +92,29 @@ view AttributeTable(ws: bind core.Workspace, id: Int, order: [Int], sortColumn: 
     .sheet(isPresented: addingRow) {
         AddRowSheet(ws: ws, id: id, onAdded: { row in onAdded(row) })
     }
+    .sheet(isPresented: editingColumns) {
+        ColumnsSheet(ws: ws, id: id)
+    }
+    .sheet(isPresented: editingRow) {
+        EditRowSheet(ws: ws, id: id, row: rowEdited)
+    }
 
     fn edit(_ r: Int, _ c: Int, _ text: String) {
         if !ws.setCell(id, row: rowAt(r), column: c, text: text) {
-            let whole = ws.map.layers[ws.indexOf(id) ?? 0].columns[c].kind == .int
-            showNotice("“{text}” isn't a {if whole { "whole number" } else { "number" }}")
+            let l = ws.map.layers[ws.indexOf(id) ?? 0]
+            let coords = core.pointCoordinateColumns(l)
+            if c == coords.0 || c == coords.1 {
+                showNotice("“{text}” isn't a {if c == coords.0 { "longitude (-180 to 180)" } else { "latitude (-90 to 90)" }}")
+            } else {
+                showNotice("“{text}” isn't a {if l.columns[c].kind == .int { "whole number" } else { "number" }}")
+            }
+        }
+    }
+
+    fn editRow(_ r: Int) {
+        if r >= 0 && r < order.count {
+            rowEdited = order[r]
+            editingRow = true
         }
     }
 
@@ -86,12 +124,6 @@ view AttributeTable(ws: bind core.Workspace, id: Int, order: [Int], sortColumn: 
 
     fn rowsPicked() -> [Int] {
         picked.map { r in rowAt(r) }
-    }
-
-    fn zoomToRow(_ r: Int) {
-        if let at = ws.indexOf(id) {
-            zoomToRows(at, [rowAt(r)])
-        }
     }
 
     fn zoomToPicked() {
