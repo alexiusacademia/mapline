@@ -230,4 +230,28 @@ n=$(grep -c 'Text "2 features"' "$OUT/15.log" || true)
 if [ "$n" = 2 ]; then echo "ok    a drag adds no point"; else echo "FAIL  a drag adds no point ($n)"; fail=1; fi
 check "$OUT/15.log" 'Text "-39.930314"' "a drag undone in one step"
 
+# Help > Mapline Guide opens the guide in its own window; topics change.
+rm -rf "$MAPLINE_DATA"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+menu \"Help\" \"Mapline Guide\"; wait 0.5
+window \"Mapline Guide\"
+click \"Drawing and editing\"; wait 0.3
+snapshot $OUT/16-guide.png
+tree" ./build/mapline > "$OUT/16.log" 2>&1 || true
+check "$OUT/16.log" 'Markdown "Drawing points, lines and polygons"' "the guide opens from Help and shows a topic"
+
+# Area and perimeter columns of a drawn polygon, from its right-click menu.
+rm -rf "$MAPLINE_DATA"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+menu \"Layer\" \"New Polygon Layer\"; wait 0.3
+click 600 300; click 700 300; click 700 400; click 600 400; wait 0.2
+click \"Finish\"; wait 0.3
+click \"Done\"; wait 0.3
+rightclick \"Polygons\"; click \"Add Area or Perimeter Column\"; click \"Area in Hectares\"; wait 0.3
+rightclick \"Polygons\"; click \"Add Area or Perimeter Column\"; click \"Perimeter in Kilometres\"; wait 0.5
+snapshot $OUT/17-area.png
+tree" ./build/mapline > "$OUT/17.log" 2>&1 || true
+check "$OUT/17.log" 'Table \["name", "area_ha", "perimeter_km"\]' "area and perimeter columns added to a polygon layer"
+check "$OUT/17.log" 'Text "17746.1078"' "the perimeter worked out from the shape"
+
 [ $fail = 0 ] && echo "smoke: all passed" || { echo "smoke: failures"; exit 1; }

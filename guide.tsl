@@ -1,0 +1,365 @@
+// Mapline's guide, opened from Help: what each part of the app does. Each
+// topic is Markdown; a link to `topic:name` opens another topic, and a web
+// address opens in the browser. Keep it in step with what the app does
+// (README.md lists the same features).
+//
+// Author: Alexius Academia
+// Date: 2026-11-30
+
+struct GuideTopic {
+    id: String
+    group: String
+    title: String
+    lines: [String]
+}
+
+fn guideGroups() -> [String] {
+    ["Guide", "Reference"]
+}
+
+fn guideText(_ id: String) -> String {
+    let topics = guideTopics()
+    let topic = topics.first(where: { t in t.id == id }) ?? topics[0]
+    topic.lines.joined(separator: "\n")
+}
+
+fn guideTopics() -> [GuideTopic] {
+    [
+        GuideTopic(id: "start", group: "Guide", title: "Getting started", lines: [
+            "# Getting started",
+            "",
+            "Mapline shows maps made of layers: files you have (GeoJSON, shapefiles, KML, GPX, GeoPackage, CSVs of coordinates, rasters) and points, lines and polygons you draw yourself, over a basemap.",
+            "",
+            "## The window",
+            "",
+            "![The Mapline window: the layers pane on the left with a group and the place names, and the map of the Philippines with labeled cities](window.jpg)",
+            "",
+            "- **The layers pane**, on the left: the basemap picker, then the layers, top first. Under them, the values of the feature you last clicked on the map.",
+            "- **The map**, on the right, with a place search above it. Drag to pan, scroll or pinch to zoom, double click to fit, and hold Shift and drag to zoom into a box. The +, − and ⤢ buttons zoom in, out and to all layers.",
+            "- **The attribute table** opens under the map for one layer at a time (double click the layer).",
+            "- **The status bar**, at the bottom: the project's name, the latitude and longitude under the mouse, the elevation there, and the map's scale.",
+            "",
+            "## Elevation",
+            "",
+            "The elevation under the mouse comes from Terrain Tiles (Mapzen's, on AWS: SRTM, GMTED, ETOPO1, NED and other sources), downloaded as you point and kept on your computer; below the sea it's the depth, as a negative number. OpenStreetMap itself has no elevations. **View > Elevation in the Status Bar** turns it off.",
+            "",
+            "## A first map",
+            "",
+            "1. Pick a basemap at the top of the layers pane.",
+            "2. Choose **File > Add Layers…**, or drop files on the window. See [Layers and groups](topic:layers).",
+            "3. Click the palette button beside a layer to [style and label it](topic:styles).",
+            "4. Click a feature on the map to see its values.",
+            "",
+            "Every change is kept as you go: quit, and Mapline opens again as you left it. See [Projects and saving](topic:projects).",
+        ]),
+        GuideTopic(id: "layers", group: "Guide", title: "Layers and groups", lines: [
+            "# Layers and groups",
+            "",
+            "**File > Add Layers…** (Cmd+Shift+A) opens GeoJSON, Shapefile, GeoPackage, KML, KMZ, GPX, WKT, GeoTIFF, ASCII grid and SRTM files. You can also drop them on the window. See [File formats](topic:formats).",
+            "",
+            "Each layer's row has:",
+            "",
+            "- the eye, to show or hide it;",
+            "- a swatch of its style, and the palette button that [styles it](topic:styles);",
+            "- a funnel when it's [filtered](topic:filters).",
+            "",
+            "**Drag rows** to put layers in another order: the top one is drawn over the others.",
+            "",
+            "**Right-click a layer** to zoom to it, style it, open its attribute table, change its columns, filter it, edit its features, export it, rename it, move it up or down, move it into a group, or remove it.",
+            "",
+            "**Double click a layer** to open its [attribute table](topic:table).",
+            "",
+            "## Groups",
+            "",
+            "**Layer > New Group** (Cmd+G) adds a folder. Drop a layer on a group to put it in; groups fold, hide and move as one. Right-click a group to zoom to it, rename it, ungroup it, or remove it with its layers.",
+        ]),
+        GuideTopic(id: "basemaps", group: "Guide", title: "Basemaps and place names", lines: [
+            "# Basemaps and place names",
+            "",
+            "The picker at the top of the layers pane (or **View > Basemap**) sets what's under your layers: OpenStreetMap, OpenTopoMap, Esri's maps and imagery, USGS, or none. Basemaps need the internet.",
+            "",
+            "## Place names",
+            "",
+            "The **T** button above the layers (or **Layer > Add Place Names**) adds names as a layer you switch on and off:",
+            "",
+            "- **Online (Esri)**: detailed names on transparent tiles; needs the internet.",
+            "- **Offline (Natural Earth)**: 7,342 cities and towns that come with Mapline, more as you zoom in. They can be styled like any layer.",
+            "",
+            "Use them over a basemap without names: Esri Light Gray, Dark Gray or Shaded Relief, or imagery.",
+            "",
+            "## Names from OpenStreetMap",
+            "",
+            "**Layer > Names from OpenStreetMap** downloads the names of rivers and creeks, roads, barangays and localities, or mountains for the area in view. Zoom in first: each download covers a limited area. They're kept on your computer and work offline afterwards; each download adds to what you have. Right-click the layer to download more, remove the names in view, or forget them all.",
+            "",
+            "## Tiles of your own",
+            "",
+            "**File > Add Tiles (XYZ or WMS)…** takes a tile address like `https://…/\{z}/\{x}/\{y}.png`, or a WMS service (Mapline asks it for its layers). Add it as a layer, or keep it as a basemap of your own (**View > Basemap > Add Your Own…**).",
+        ]),
+        GuideTopic(id: "styles", group: "Guide", title: "Styles and labels", lines: [
+            "# Styles and labels",
+            "",
+            "![The style popover of a countries layer, colored by continent](style.jpg)",
+            "",
+            "The palette button beside a layer (or **Style…** in its right-click menu) opens its style.",
+            "",
+            "## Style",
+            "",
+            "- **One for all**: one color, outline, width, size, marker and opacity for every feature.",
+            "- **By value**: a color for each value of a field.",
+            "- **By range**: classes of a number field (natural breaks, equal intervals, quantiles or pretty breaks) colored along a ramp.",
+            "",
+            "Rasters are shown in gray, along a color ramp, or as a hillshade.",
+            "",
+            "## Labels",
+            "",
+            "The **Labels** tab labels features with a field, a generated **Id** (1, 2, 3… in the layer's order, from any start), or custom text mixing them, like `\{#}. \{name}`.",
+            "",
+            "![The Labels tab of the style popover](labels.jpg)",
+            "",
+            "Set the size, color and boldness; the halo around the letters, its color and width; a box behind; where labels sit around points and how far; wrapping; labels that turn and bend along lines; labels on areas only where they fit; and the scale they show from.",
+            "",
+            "A `\\n` typed in a text value or a custom label starts a new line.",
+        ]),
+        GuideTopic(id: "table", group: "Guide", title: "The attribute table", lines: [
+            "# The attribute table",
+            "",
+            "Double click a layer (or choose **Attribute Table** in its right-click menu) to open its features under the map.",
+            "",
+            "![The attribute table of the cities under the map](table.jpg)",
+            "",
+            "- Click a column's title to sort by it; click again to reverse.",
+            "- Rows you pick are selected on the map. **Zoom to Selected** and **Delete Selected** act on them.",
+            "- Double click a row to edit its values in a sheet. Text gets a box of several lines: Return starts a new line.",
+            "- Double click a number to change it in its cell. Numbers are checked as you type them.",
+            "- **Add Row…** (point layers) adds a point by its coordinates; **Add on Map** or **Draw on Map** [draws on the map](topic:drawing).",
+            "- **Columns…** [renames, adds and reorders columns](topic:columns).",
+            "",
+            "Text columns are as wide as their text, up to a limit; then the text wraps, and rows grow as tall as the longest text needs (up to six lines; all rows share one height).",
+            "",
+            "If the layer is [filtered](topic:filters), the table lists only what shows.",
+        ]),
+        GuideTopic(id: "columns", group: "Guide", title: "Columns", lines: [
+            "# Columns",
+            "",
+            "**Columns…**, in the attribute table or a layer's right-click menu, lists the layer's columns. Nothing changes until you press **Save**.",
+            "",
+            "![The Columns sheet: names, kinds and arrows, with lon and lat locked](columns.jpg)",
+            "",
+            "- **Rename** a column by typing over its name. A style, labels or filter that go by it follow the new name.",
+            "- **Change its kind**: text, whole numbers or decimal numbers. Values are converted; any that can't be read as numbers are left empty, and Mapline tells you how many (**Edit > Undo** brings them back).",
+            "- **Move** it with the arrows.",
+            "- **Add Column** adds a new, empty one.",
+            "",
+            "## Longitude and latitude",
+            "",
+            "A point layer's `lon` and `lat` columns (or `longitude`, `lng`, `latitude`…) belong to its points: they hold the points' places in decimal degrees and follow them as points are added and moved. They're shown with a lock: they can't be renamed or made another kind. Typing a new value in one moves the point.",
+            "",
+            "New point layers have them. A point layer without them gets them filled in from its points when you add a column named `lon` or `lat`.",
+            "",
+            "## Area and perimeter",
+            "",
+            "A polygon layer's right-click menu has **Add Area or Perimeter Column**: each shape's area in square metres, hectares, square kilometres or acres (`area_ha`…), or its perimeter in metres, kilometres, feet or miles (`perimeter_m`…). They're worked out on the WGS 84 ellipsoid, so they're true areas whatever the map's projection. Holes count against the area, and their edges count in the perimeter.",
+            "",
+            "![A polygon drawn over Manila Bay with its area in hectares and perimeter in kilometres in the table](area.jpg)",
+            "",
+            "They follow the shapes: draw, move a corner or delete, and they're worked out again. Like longitudes and latitudes, they're locked: they can't be typed over, renamed or made another kind. Projects keep them.",
+        ]),
+        GuideTopic(id: "drawing", group: "Guide", title: "Drawing and editing", lines: [
+            "# Drawing points, lines and polygons",
+            "",
+            "**Layer > New Point Layer**, **New Line Layer** or **New Polygon Layer** makes an empty layer and starts editing it. To edit a layer you have, choose **Edit Points** (or Lines, or Polygons) in its right-click menu, or **Add on Map** / **Draw on Map** in its attribute table.",
+            "",
+            "The bar over the map has three modes:",
+            "",
+            "![A polygon being drawn corner by corner over Manila Bay, with the editing bar above the map](drawing.jpg)",
+            "",
+            "- **Add**: click the map to add a point. For a line or polygon, click corner after corner, then **Finish**; **Undo** takes back the last corner, **Cancel** drops the shape.",
+            "- **Move**: drag a point to where it goes, or click it and then click where it goes. For lines and polygons, click a corner, then where it goes.",
+            "- **Delete**: click a feature to remove it.",
+            "",
+            "**Done** stops editing (finishing a shape being drawn). Name what you drew in the attribute table.",
+            "",
+            "## Dragging selected points",
+            "",
+            "Outside editing, too, points that are selected (clicked on the map, or picked in the table) can be dragged on the map; all the selected points of that layer move together. Dragging anywhere else pans the map. A drag is one step for **Edit > Undo**.",
+        ]),
+        GuideTopic(id: "csv", group: "Guide", title: "CSV points and coordinates", lines: [
+            "# CSV points and coordinates",
+            "",
+            "**File > Import CSV Points…** (Cmd+Shift+I) reads a CSV of places: a name, a longitude and a latitude, and any other columns. Mapline guesses which columns hold the name and the coordinates; change them if it guessed wrong. Choose a new layer, or a point layer already on the map to add the points to.",
+            "",
+            "![The Import CSV sheet with the guessed name, longitude and latitude columns](csv.jpg)",
+            "",
+            "Coordinates can be written as decimal degrees (`121.0437`) or in degrees, minutes and seconds (`14°35'45\"N`, `121 2 37.3 E`). Either way the layer's longitude and latitude columns become decimal degrees.",
+            "",
+            "## Typing coordinates",
+            "",
+            "**Add Row…** in a point layer's table, and the sheet that edits a point's values, take coordinates as decimal degrees or, switched to **Degrees, minutes, seconds**, in boxes for degrees, minutes and seconds with N/S or E/W.",
+            "",
+            "![The Add Row sheet in degrees, minutes and seconds, with E/W and N/S](addrow.jpg)",
+        ]),
+        GuideTopic(id: "filters", group: "Guide", title: "Filters", lines: [
+            "# Filters",
+            "",
+            "**Filter…** in a layer's right-click menu shows only the features whose field passes a test: =, ≠, <, ≤, >, ≥, contains, is empty, or is not empty. Numbers are compared as numbers, text without regard to capitals.",
+            "",
+            "![The Filter sheet: a field, a test and a value](filter.jpg)",
+            "",
+            "A filtered layer shows a funnel in its row, and its attribute table lists only the features that show. Open **Filter…** again to change it, or choose **No Filter** there to show everything again.",
+        ]),
+        GuideTopic(id: "measure", group: "Guide", title: "Measuring", lines: [
+            "# Measuring",
+            "",
+            "**Layer > Measure** (Cmd+M), or the **Measure** button, starts measuring. Click along a way for its length; switch to **Area** for the area of a shape and its perimeter. **Done** stops.",
+            "",
+            "![An area measured around Manila Bay, its area and perimeter shown over the map](measure.jpg)",
+            "",
+            "Distances and areas are worked out on the WGS 84 ellipsoid, along geodesics, so they're right at any scale and anywhere on Earth.",
+        ]),
+        GuideTopic(id: "projects", group: "Guide", title: "Projects and saving", lines: [
+            "# Projects and saving",
+            "",
+            "Every change is kept a second after it settles: layers, styles, order, groups, what's shown, the basemap and the view. Quit, and Mapline opens again as you left it.",
+            "",
+            "**File > Save Project** (Cmd+S) also writes the map to a `.mapline` file, which is then kept up to date as you work. Layers from files are saved by their path; layers made in Mapline (drawn, imported from a CSV, found by a search) or changed are saved inside the project. Projects from SimpleMap (`.smap`) open too.",
+            "",
+            "**Edit > Undo** (Cmd+Z) and **Redo** step back and forth through the last 40 changes to the map.",
+            "",
+            "**File > New Map** (Cmd+N) starts over; **File > Open Project…** (Cmd+O) opens one.",
+        ]),
+        GuideTopic(id: "export", group: "Guide", title: "Exporting", lines: [
+            "# Exporting",
+            "",
+            "- **Export…** in a layer's right-click menu writes it as GeoJSON, Shapefile, GeoPackage, CSV (with longitude and latitude), KML, GPX or WKT. Generated Ids and labels go along as columns.",
+            "- **File > Export Map Image…** (Cmd+E) saves the map as you see it as a PNG.",
+        ]),
+        GuideTopic(id: "updates", group: "Guide", title: "Updates", lines: [
+            "# Updates",
+            "",
+            "Mapline keeps itself up to date. It looks for a newer version as it starts (at most once an hour) and every six hours while it's open. A newer version downloads quietly in the background, is checked (its checksum, and that it's signed by Mapline's developer), and is put in when you quit Mapline: the next time you open it, it's the new version.",
+            "",
+            "In the **Mapline** menu:",
+            "",
+            "- **Check for Updates…** looks now, and tells you what it found.",
+            "- **Check for Updates Automatically** turns the looking off and on.",
+            "- **Install Updates Automatically**: when it's off, a bar over the map offers each update instead, to install now, later, or skip.",
+            "",
+            "Looking for updates asks Mapline's release server for one small file; nothing about you is sent.",
+        ]),
+        GuideTopic(id: "shortcuts", group: "Reference", title: "Keyboard shortcuts", lines: [
+            "# Keyboard shortcuts",
+            "",
+            "| Keys | Does |",
+            "|---|---|",
+            "| Cmd+N | New map |",
+            "| Cmd+O | Open a project |",
+            "| Cmd+S | Save the project |",
+            "| Cmd+Shift+S | Save the project as… |",
+            "| Cmd+Shift+A | Add layers |",
+            "| Cmd+Shift+I | Import CSV points |",
+            "| Cmd+E | Export the map as an image |",
+            "| Cmd+Z | Undo |",
+            "| Cmd+Shift+Z | Redo |",
+            "| Cmd+0 | Zoom to all layers |",
+            "| Cmd+L | Show or hide the legend |",
+            "| Cmd+M | Measure |",
+            "| Cmd+G | New group |",
+            "| Cmd+? | This guide |",
+            "",
+            "On the map: drag to pan, scroll or pinch to zoom, double click to fit, Shift and drag to zoom into a box.",
+        ]),
+        GuideTopic(id: "formats", group: "Reference", title: "File formats", lines: [
+            "# File formats",
+            "",
+            "| Format | Opens | Exports |",
+            "|---|---|---|",
+            "| GeoJSON (.geojson, .json) | yes | yes |",
+            "| Shapefile (.shp with its .dbf, .shx, .prj) | yes | yes |",
+            "| GeoPackage (.gpkg) | yes | yes |",
+            "| KML, KMZ | yes | KML |",
+            "| GPX | yes | yes |",
+            "| WKT | yes | yes |",
+            "| CSV, TSV of coordinates | yes (Import CSV Points…) | CSV |",
+            "| GeoTIFF (.tif, .tiff) | yes | no |",
+            "| ASCII grid (.asc) | yes | no |",
+            "| SRTM (.hgt) | yes | no |",
+            "| Mapline project (.mapline; SimpleMap's .smap) | yes | Save Project |",
+            "| Map image | no | PNG |",
+            "",
+            "Layers in other coordinate systems are reprojected onto the map.",
+        ]),
+        GuideTopic(id: "privacy", group: "Reference", title: "Privacy and the internet", lines: [
+            "# Privacy and the internet",
+            "",
+            "Mapline has no account, collects nothing about you, and sends nothing to its author. Your files, maps and projects stay on your computer.",
+            "",
+            "It asks the internet only for what the map needs:",
+            "",
+            "- **Basemaps and online place names**: tiles of the area in view, from the basemap's provider.",
+            "- **Place search**: the words you search for, to OpenStreetMap's Nominatim.",
+            "- **Names from OpenStreetMap**: the box of the area in view, to the Overpass API.",
+            "- **Tiles of your own**: requests to the service you added.",
+            "- **Elevation**: elevation tiles of the place under the mouse, from Terrain Tiles on Amazon Web Services (unless you turn it off in the View menu).",
+            "- **Updates**: one small file from Mapline's release server, and the new version when there is one.",
+            "",
+            "More at [mapline.syncster.dev/privacy](https://mapline.syncster.dev/privacy.html).",
+        ]),
+    ]
+}
+
+/// Where the guide's screenshots are: guide-images, which the app carries
+/// (tessel.toml `assets`; made by tools/make_guide_shots.sh).
+fn guideImages() -> String {
+    joinPath(appFolder(), "guide-images")
+}
+
+view GuideView(topic: bind String) {
+    let topics = guideTopics()
+
+    fn follow(_ link: String) {
+        if link.hasPrefix("topic:") {
+            topic = link.replace("topic:", with: "")
+        } else if link.hasPrefix("http") {
+            let _ok = openURL(link)
+        }
+    }
+
+    HStack(spacing: 0) {
+        Scroll {
+            VStack(spacing: 2) {
+                for group in guideGroups() {
+                    Text(group.uppercase())
+                        .font(size: 11, weight: .semibold)
+                        .color(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(top: 8, leading: 8, bottom: 2)
+                    for item in topics {
+                        if item.group == group {
+                            Text(item.title)
+                                .font(size: 13, weight: if item.id == topic { .semibold } else { .regular })
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(horizontal: 8, vertical: 5)
+                                .background(if item.id == topic { .highlight } else { .clear }, radius: 6)
+                                .hoverBackground(.lightGray, radius: 6)
+                                .onTap { topic = item.id }
+                        }
+                    }
+                }
+            }
+            .padding(10)
+            Text("{appInfo().name} {appInfo().version}")
+                .font(size: 11)
+                .color(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(horizontal: 18, vertical: 8)
+        }
+        .frame(width: 220)
+        .background(.sidebar)
+        Divider()
+        Scroll {
+            Markdown(guideText(topic), folder: guideImages(), onLink: { link in follow(link) })
+                .padding(horizontal: 26, vertical: 18)
+        }
+        .id(topic)
+    }
+}

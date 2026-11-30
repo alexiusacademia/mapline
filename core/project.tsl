@@ -33,6 +33,8 @@ public struct SavedLayer {
     filterField: String = ""
     filterOp: String = "="
     filterValue: String = ""
+    /// Columns worked out from the shapes (area, perimeter).
+    measured: [MeasuredColumn] = []
     /// For a tile layer: its address and credit.
     tileUrl: String = ""
     attribution: String = ""
@@ -70,7 +72,8 @@ public fn projectJson(_ ws: Workspace) -> String {
                            style: l.style, labels: l.labels, rasterStyle: l.rasterStyle,
                            minScale: l.minScale, maxScale: l.maxScale, role: info.role,
                            labelTemplate: info.labelTemplate, idStart: info.idStart,
-                           filterField: info.filterField, filterOp: info.filterOp, filterValue: info.filterValue)
+                           filterField: info.filterField, filterOp: info.filterOp, filterValue: info.filterValue,
+                           measured: info.measured)
         if l.kind == .tiles {
             s.tileUrl = l.urlTemplate
             s.attribution = l.attribution
@@ -193,6 +196,8 @@ public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Worksp
             ws.infos[i].filterField = s.filterField
             ws.infos[i].filterOp = s.filterOp
             ws.infos[i].filterValue = s.filterValue
+            ws.infos[i].measured = s.measured
+            ws.syncMeasured(i)
             if s.filterField != "" {
                 ws.applyHidden(i)
             }

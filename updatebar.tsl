@@ -1,0 +1,59 @@
+// Mapline: the bar above the map that tells about an update. It shows
+// only when the user asked (Mapline > Check for Updates…) or asked to be
+// asked (Install Updates Automatically off); an update put in without
+// asking shows nothing unless asked about meanwhile. See core/update.tsl.
+//
+// Author: Alexius Academia
+// Date: 2026-11-30
+import "core"
+
+view UpdateBar(up: bind core.Updater, onInstall: fn(), onRestart: fn(), onCancel: fn()) {
+    let quiet = up.stage == "quiet" || up.stage == "ready"
+    if up.stage == "available" || up.stage == "downloading" || up.stage == "installing" || up.stage == "current" || up.stage == "failed" || (quiet && up.manual) {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                if up.stage == "available" {
+                    Icon(.download).color(.blue)
+                    Text("Mapline {up.entry.version} is available (you have {core.currentVersion()}).")
+                    Spacer()
+                    if !up.entry.notes.isEmpty {
+                        Button("What's New") {
+                            let _ok = openURL(up.entry.notes)
+                        }
+                    }
+                    Button("Skip This Version") { core.skipUpdate(up) }
+                    Button("Later") { up.stage = "" }
+                    Button("Install and Restart") { onInstall() }
+                } else if up.stage == "ready" {
+                    Icon(.circleCheck).color(.green)
+                    Text("Mapline {up.entry.version} is downloaded: it will be installed when you quit Mapline.")
+                    Spacer()
+                    Button("OK") { up.manual = false }
+                    Button("Restart Now") { onRestart() }
+                } else if up.stage == "downloading" || up.stage == "quiet" {
+                    Icon(.download).color(.blue)
+                    Text("Downloading Mapline {up.entry.version}… {Int(up.progress * 100.0)}%")
+                    Spacer()
+                    Button("Cancel") { onCancel() }
+                } else if up.stage == "installing" {
+                    Icon(.refresh).color(.blue)
+                    Text("Mapline {up.entry.version} is ready: it will be installed as soon as Mapline quits, and Mapline will start again.")
+                    Spacer()
+                } else if up.stage == "current" {
+                    Icon(.circleCheck).color(.green)
+                    Text("Mapline {core.currentVersion()} is the newest version.")
+                    Spacer()
+                    Button("OK") { up.stage = "" }
+                } else {
+                    Icon(.warning).color(.orange)
+                    Text(up.message)
+                    Spacer()
+                    Button("OK") { up.stage = "" }
+                }
+            }
+            .padding(horizontal: 12, vertical: 6)
+            .background(.highlight)
+            Divider()
+        }
+    }
+}

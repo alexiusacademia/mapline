@@ -774,3 +774,82 @@ test "SimpleMap's projects and kept files come along to Mapline" {
     core.takeOldFiles(joinPath(base, "Mapline"))
     expect(!fileExists(path: joinPath(base, "Mapline/rivers.geojson")))
 }
+
+test "the updater reads the feed and compares versions" {
+    expect(core.compareVersions("0.10.0", "0.9.2") == 1)
+    expect(core.compareVersions("0.5.0", "0.5") == 0)
+    expect(core.compareVersions("0.4.9", "0.5.0") == -1)
+    var up = core.Updater()
+    // A newer version, asked by hand: offered.
+    up.manual = true
+    up.stage = "checking"
+    let feed = "\{\"macos\": \{\"version\": \"99.0.0\", \"url\": \"https://example.com/Mapline-99.0.0.dmg\", \"sha256\": \"ab\", \"size\": 1, \"notes\": \"\"}, \"windows\": \{\"version\": \"\", \"url\": \"\", \"sha256\": \"\", \"size\": 0, \"notes\": \"\"}}"
+    core.takeFeed(up, feed)
+    expect(up.stage == "available" && up.entry.version == "99.0.0")
+    expect(core.updateFile(up.entry).hasSuffix("Mapline-99.0.0.dmg"))
+    // Nothing newer: "current" when asked, nothing shown otherwise.
+    var same = core.Updater()
+    same.manual = true
+    core.takeFeed(same, "\{\"macos\": \{\"version\": \"0.0.1\", \"url\": \"x\"}}")
+    expect(same.stage == "current")
+    var quiet = core.Updater()
+    core.takeFeed(quiet, nil)
+    expect(quiet.stage == "")
+    // The swap script checks the team, swaps the bundle and cleans up.
+    let script = core.macInstallScript(bundle: "/Applications/Mapline.app", image: "/tmp/M.dmg", relaunch: false)
+    expect(script.contains("TEAM=MGUT6927DK") && script.contains("$MNT/Mapline.app") && script.contains("codesign --verify"))
+    expect(!script.contains("open \"$APP\""))
+    expect(core.runningBundle(core.Updater(appPath: "/Applications/Mapline.app/Contents/MacOS/mapline")) == "/Applications/Mapline.app")
+}
+
+test "area and perimeter columns follow a polygon layer's shapes" {
+    var ws = core.startWorkspace(basemap: "None")
+    let lots = ws.newShapeLayer("Lots", kind: .polygon)
+    let i = ws.indexOf(lots) ?? 0
+    // A square of 0.01° at 14.5° N: 1,192,674.54 m², 4,368.76 m around
+    // (geographiclib's figures).
+    let _s = ws.addShape(lots, coords: [121.0, 14.5, 121.01, 14.5, 121.01, 14.51, 121.0, 14.51])
+    expect(ws.addMeasuredColumn(lots, what: "area", unit: "ha") == "")
+    expect(ws.addMeasuredColumn(lots, what: "perimeter", unit: "m") == "")
+    expect(ws.addMeasuredColumn(lots, what: "area", unit: "ha") != "")
+    expect(ws.map.layers[i].fieldNames() == ["name", "area_ha", "perimeter_m"])
+    expect(ws.map.layers[i].columns[1].number(0) == 119.2675)
+    expect(ws.map.layers[i].columns[2].number(0) == 4368.76)
+    // A hole counts against the area; its edge counts in the perimeter.
+    let outer: [Float] = [121.0, 14.5, 121.01, 14.5, 121.01, 14.51, 121.0, 14.51, 121.0, 14.5]
+    let hole: [Float] = [121.002, 14.502, 121.004, 14.502, 121.004, 14.504, 121.002, 14.504, 121.002, 14.502]
+    ws.map.layers[i].addFeature(cartography.makeGeometry(kind: .polygon, parts: [outer, hole], polygons: [0]), values: [cartography.Value.text(value: "holed")])
+    ws.changed(i)
+    expect(ws.map.layers[i].columns[1].number(1) == 114.4967)
+    expect(ws.map.layers[i].columns[2].number(1) == 5242.51)
+    // Moving a corner works them out again.
+    ws.moveCorner(lots, row: 0, part: 0, corner: 2, lon: 121.02, lat: 14.52)
+    expect(ws.map.layers[i].columns[1].number(0) > 119.2675)
+    // They're the shapes': not typed over, renamed or made text.
+    expect(!ws.setCell(lots, row: 0, column: 1, text: "5"))
+    expect(ws.renameColumn(lots, column: 1, name: "size") != "")
+    expect(ws.changeColumnKind(lots, column: 2, kind: .text) == 0 && ws.map.layers[i].columns[2].kind == .float)
+    // Points and lines have none; a project keeps them.
+    expect(ws.addMeasuredColumn(ws.newPointLayer("P"), what: "area", unit: "m2") != "")
+    match core.workspaceFromJson(core.projectJson(ws)) {
+        .ok(back) -> {
+            let b = back.0.map.layers.firstIndex(where: { l in l.name == "Lots" }) ?? 0
+            expect(back.0.infos[b].measured.count == 2 && back.0.isMeasured(back.0.infos[b].id, column: 2))
+        }
+        .failure(e) -> expect(false)
+    }
+}
+
+test "elevations from Terrain Tiles: the tile, the pixel and the value" {
+    // Terrarium: red × 256 + green + blue / 256 − 32768.
+    expect(core.terrariumElevation(128 * 16777216 + 0 * 65536 + 0 * 256 + 255) == 0.0)
+    expect(core.terrariumElevation(139 * 16777216 + 138 * 65536 + 128 * 256 + 255) == 2954.5)
+    // Mt Apo at zoom 13 is in tile 6946/3936 (as slippy-map tiles count).
+    let (x, y, px, py) = core.elevationTileAt(125.2706, 6.9873, z: 13)
+    expect(x == 6946 && y == 3936 && px >= 0 && px < 256 && py >= 0 && py < 256)
+    expect(core.elevationTileAt(-180.0, 85.06, z: 2).0 == 0 && core.elevationTileAt(179.99, -85.06, z: 2).1 == 3)
+    // A tile pixel about a point on screen, within 3 to 13.
+    expect(core.elevationZoom(scale: 25000.0, lat: 14.5) == 13)
+    expect(core.elevationZoom(scale: 50000000.0, lat: 14.5) == 4)
+    expect(core.elevationText(2934.6) == "Elev. 2,935 m" && core.elevationText(-12.2) == "Elev. −12 m")
+}

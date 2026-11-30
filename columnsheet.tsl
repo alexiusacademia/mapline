@@ -36,19 +36,19 @@ view ColumnsSheet(ws: bind core.Workspace, id: Int) {
                 if names.count == layer.columns.count && order.count == layer.columns.count && current.count == layer.columns.count {
                     for (k, c) in order.enumerated() {
                         GridRow {
-                            if c == coords.0 || c == coords.1 {
+                            if c == coords.0 || c == coords.1 || ws.isMeasured(id, column: c) {
                                 HStack(spacing: 6) {
                                     Icon(.lock).color(.secondary)
                                     Text(layer.columns[c].name)
                                 }
                                 .frame(width: 220, alignment: .leading)
-                                .tooltip("Read from the points; editing it in the table moves the point")
+                                .tooltip(if ws.isMeasured(id, column: c) { "Worked out from the shapes, and kept in step with them" } else { "Read from the points; editing it in the table moves the point" })
                             } else {
                                 TextField(layer.columns[c].name, text: names[c]).frame(width: 220)
                             }
                             HStack(spacing: 6) {
-                                if c == coords.0 || c == coords.1 {
-                                    Text(if c == coords.0 { "Longitude" } else { "Latitude" })
+                                if c == coords.0 || c == coords.1 || ws.isMeasured(id, column: c) {
+                                    Text(if c == coords.0 { "Longitude" } else if c == coords.1 { "Latitude" } else { measuredLabel(c) })
                                         .font(size: 12)
                                         .color(.secondary)
                                         .frame(width: 150, alignment: .leading)
@@ -114,6 +114,18 @@ view ColumnsSheet(ws: bind core.Workspace, id: Int) {
             }
             order = o
         }
+    }
+
+    // "Area (ha)", "Perimeter (m)": what a measured column holds.
+    fn measuredLabel(_ c: Int) -> String {
+        let at = ws.indexOf(id) ?? 0
+        let name = ws.map.layers[at].columns[c].name.lowercase()
+        for m in ws.infos[at].measured {
+            if m.column.lowercase() == name {
+                return "{if m.what == "area" { "Area" } else { "Perimeter" }} ({m.unit})"
+            }
+        }
+        ""
     }
 
     fn kindTag(_ k: cartography.FieldKind) -> String {

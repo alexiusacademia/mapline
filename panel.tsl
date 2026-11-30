@@ -257,6 +257,17 @@ view LayerRow(ws: bind core.Workspace, id: Int, selected: Bool, indent: Bool, os
             .disabled(layer.kind != .vector)
         MenuItem("Filter…") { filtering = true }
             .disabled(layer.kind != .vector)
+        if layer.kind == .vector && layer.geomKind == .polygon {
+            Menu("Add Area or Perimeter Column") {
+                for (unit, label) in core.measureUnits("area") {
+                    MenuItem("Area in {label}") { addMeasured("area", unit) }
+                }
+                MenuDivider()
+                for (unit, label) in core.measureUnits("perimeter") {
+                    MenuItem("Perimeter in {label}") { addMeasured("perimeter", unit) }
+                }
+            }
+        }
         MenuItem(match layer.geomKind { .point -> "Edit Points"
                                         .line -> "Edit Lines"
                                         .polygon -> "Edit Polygons" }) { actions.edit(id) }
@@ -299,6 +310,12 @@ view LayerRow(ws: bind core.Workspace, id: Int, selected: Bool, indent: Bool, os
                 }
             }
         }
+    }
+
+    // A column of each shape's area or perimeter, kept in step with them.
+    fn addMeasured(_ what: String, _ unit: String) {
+        let e = ws.addMeasuredColumn(id, what: what, unit: unit)
+        showNotice(if e == "" { "Added “{core.measuredColumnName(what, unit: unit)}”, worked out from the shapes" } else { e })
     }
 
     fn exportIt() {

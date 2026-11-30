@@ -3,14 +3,15 @@ tessel = "0.25.0"
 [app]
 name = "Mapline"
 id = "dev.syncster.mapline"
-version = "0.5.0"
+version = "0.6.0"
 description = "Maps from your files and your own points, lines and polygons: basemaps, styles, labels, attributes and measuring"
 author = "Alexius Academia"
 copyright = "© 2026 Alexius Academia"
 icon = "icon.png"
 category = "productivity"
-# The offline place names (made by tools/places/make_csv.py).
-assets = ["data/places.csv"]
+# The offline place names (made by tools/places/make_csv.py) and the
+# guide's screenshots (tools/make_guide_shots.sh).
+assets = ["data/places.csv", "guide-images"]
 
 [[app.documents]]
 name = "Mapline Project"

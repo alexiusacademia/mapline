@@ -1,0 +1,116 @@
+// Mapline core: the elevation under the mouse, read from Terrain Tiles
+// (Mapzen's, on AWS Open Data: Terrarium PNGs, keyless; SRTM, GMTED,
+// ETOPO1, NED and others, with sea-floor depths). OpenStreetMap itself
+// has no elevations. A tile is downloaded once into the data folder's
+// `elevation` folder and read from there; a few stay decoded in memory.
+// The window (main.tsl) asks when the mouse rests, one tile at a time.
+//
+// Author: Alexius Academia
+// Date: 2026-11-30
+import cartography
+
+/// The tile address; z, x, y go in.
+public fn elevationTileUrl(_ z: Int, _ x: Int, _ y: Int) -> String {
+    "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+}
+
+/// Where a tile is kept on this computer.
+public fn elevationTileFile(_ z: Int, _ x: Int, _ y: Int) -> String {
+    let folder = joinPath(dataFolder(), "elevation")
+    let _made = createFolder(path: folder)
+    joinPath(folder, "{z}-{x}-{y}.png")
+}
+
+/// Downloads a tile to where it's kept; `done` gets whether it worked.
+public fn downloadElevationTile(_ z: Int, _ x: Int, _ y: Int, done: fn(Bool)) -> Int {
+    download(url: elevationTileUrl(z, x, y), to: elevationTileFile(z, x, y), progress: { f in }) { ok in
+        done(ok)
+    }
+}
+
+/// The tile zoom that matches a map shown at 1:`scale` at latitude `lat`
+/// (a tile's pixel about a point on screen), from 3 to 13.
+public fn elevationZoom(scale: Float, lat: Float) -> Int {
+    // Ground metres per point (1:N at 96 points an inch, as the scale bar).
+    let mpp = scale * 0.0254 / 96.0
+    let atZero = 156543.034 * cos(lat.clamped(min: -85.0, max: 85.0) * pi / 180.0)
+    let z = log(atZero / max(mpp, 0.001)) / log(2.0)
+    Int(round(z)).clamped(min: 3, max: 13)
+}
+
+/// The tile (x, y) holding a place at zoom z, and the pixel in it.
+public fn elevationTileAt(_ lon: Float, _ lat: Float, z: Int) -> (Int, Int, Int, Int) {
+    let n = pow(2.0, Float(z))
+    let la = lat.clamped(min: -85.0511, max: 85.0511) * pi / 180.0
+    let fx = ((lon + 180.0) / 360.0 * n).clamped(min: 0.0, max: n - 0.000001)
+    let fy = ((1.0 - log(tan(la) + 1.0 / cos(la)) / pi) / 2.0 * n).clamped(min: 0.0, max: n - 0.000001)
+    let x = Int(floor(fx))
+    let y = Int(floor(fy))
+    (x, y, Int(floor((fx - Float(x)) * 256.0)).clamped(min: 0, max: 255), Int(floor((fy - Float(y)) * 256.0)).clamped(min: 0, max: 255))
+}
+
+/// The elevation (metres; negative below the sea) a Terrarium pixel
+/// holds: red × 256 + green + blue / 256 − 32768.
+public fn terrariumElevation(_ pixel: Int) -> Float {
+    let r = (pixel / 16777216) % 256
+    let g = (pixel / 65536) % 256
+    let b = (pixel / 256) % 256
+    Float(r) * 256.0 + Float(g) + Float(b) / 256.0 - 32768.0
+}
+
+/// An elevation for the status bar: "Elev. 1,234 m".
+public fn elevationText(_ m: Float) -> String {
+    if m != m {
+        return ""
+    }
+    let whole = round(m)
+    "Elev. {if whole < 0.0 { "−" } else { "" }}{cartography.groupedNumber(abs(whole))} m"
+}
+
+/// Decoded tiles, the last few used (key "z-x-y").
+public struct ElevationTiles {
+    keys: [String] = []
+    pixels: [[Int]] = []
+    /// The tile being downloaded ("" none), and tiles that couldn't be.
+    loading: String = ""
+    failed: [String] = []
+
+    /// The elevation at a place from a decoded tile, or nil when the tile
+    /// isn't decoded yet (or NaN when it can't be had).
+    fn lookup(_ lon: Float, _ lat: Float, z: Int) -> Float? {
+        let (x, y, px, py) = elevationTileAt(lon, lat, z: z)
+        let key = "{z}-{x}-{y}"
+        if failed.contains(key) {
+            return 0.0 / 0.0
+        }
+        if let k = keys.index(of: key) {
+            let p = pixels[k]
+            let at = py * 256 + px
+            return if at < p.count { terrariumElevation(p[at]) } else { 0.0 / 0.0 }
+        }
+        nil
+    }
+
+    /// Reads a tile kept on this computer into memory; false if it isn't
+    /// there (or can't be read: then it's deleted, to be downloaded again).
+    fn load(_ z: Int, _ x: Int, _ y: Int) -> Bool {
+        let file = elevationTileFile(z, x, y)
+        if !fileExists(path: file) {
+            return false
+        }
+        if let picture = readImage(file) {
+            let (w, h, p) = picture
+            if w == 256 && h == 256 {
+                keys.append("{z}-{x}-{y}")
+                pixels.append(p)
+                while keys.count > 8 {
+                    keys.remove(at: 0)
+                    pixels.remove(at: 0)
+                }
+                return true
+            }
+        }
+        let _gone = deleteFile(file)
+        false
+    }
+}

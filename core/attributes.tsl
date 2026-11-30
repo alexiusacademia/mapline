@@ -5,6 +5,7 @@
 // Author: Alexius Academia
 // Date: 2026-11-29
 import cartography
+import geodesy
 
 /// The rows of a layer in the order of a column (-1: the layer's own
 /// order); empty values go last either way.
@@ -256,4 +257,97 @@ public fn filterHidden(_ l: cartography.Layer, field: String, op: String, value:
         return out
     }
     []
+}
+
+/// A column a polygon layer works out from its shapes: the area or the
+/// perimeter of each, in a unit, kept in step as shapes change. Its
+/// values are geodesic, on the WGS 84 ellipsoid (holes count against the
+/// area; every ring counts in the perimeter).
+public struct MeasuredColumn {
+    column: String = ""
+    /// "area" or "perimeter".
+    what: String = "area"
+    /// m2, ha, km2, acres; or m, km, ft, mi.
+    unit: String = "ha"
+}
+
+/// The units a measured column can be in, with their names.
+public fn measureUnits(_ what: String) -> [(String, String)] {
+    if what == "area" {
+        [("m2", "Square Metres"), ("ha", "Hectares"), ("km2", "Square Kilometres"), ("acres", "Acres")]
+    } else {
+        [("m", "Metres"), ("km", "Kilometres"), ("ft", "Feet"), ("mi", "Miles")]
+    }
+}
+
+/// The name a measured column is given: area_ha, perimeter_m…
+public fn measuredColumnName(_ what: String, unit: String) -> String {
+    "{what}_{unit}"
+}
+
+/// Square metres (or metres) in one of a unit.
+public fn measureFactor(_ unit: String) -> Float {
+    match unit {
+        "ha" -> 10000.0
+        "km2" -> 1000000.0
+        "acres" -> 4046.8564224
+        "km" -> 1000.0
+        "ft" -> 0.3048
+        "mi" -> 1609.344
+        _ -> 1.0
+    }
+}
+
+/// How many decimals a measured value keeps in a unit.
+fn measureDecimals(_ unit: String) -> Float {
+    match unit {
+        "m2" -> 1.0
+        "ft" -> 1.0
+        "m" -> 2.0
+        "km2" -> 6.0
+        _ -> 4.0
+    }
+}
+
+/// The area (square metres) and perimeter (metres) of a polygon
+/// feature, on the ellipsoid; NaN for a row with no shape.
+public fn shapeAreaPerimeter(_ l: cartography.Layer, _ row: Int) -> (Float, Float) {
+    let nan = 0.0 / 0.0
+    if row < 0 || row >= l.geoms.count || l.geoms[row].isEmpty() {
+        return (nan, nan)
+    }
+    let g = l.geoms[row]
+    var area = 0.0
+    var perimeter = 0.0
+    for (r, ring) in g.parts.enumerated() {
+        var lats: [Float] = []
+        var lons: [Float] = []
+        var k = 0
+        while k + 1 < ring.count {
+            let (lon, lat) = l.crs.toWGS84(ring[k], ring[k + 1])
+            lons.append(lon)
+            lats.append(lat)
+            k += 2
+        }
+        if lats.count < 3 {
+            continue
+        }
+        let (a, p) = geodesy.polygonArea(lats, lons)
+        // Outer rings add; holes (rings that don't start a polygon) take away.
+        let outer = g.polygons.isEmpty || g.polygons.contains(r)
+        area += if outer { abs(a) } else { -abs(a) }
+        perimeter += p
+    }
+    (max(area, 0.0), perimeter)
+}
+
+/// A measured value of a feature, in its column's unit, rounded.
+public fn measuredValue(_ l: cartography.Layer, _ row: Int, _ m: MeasuredColumn) -> Float {
+    let (a, p) = shapeAreaPerimeter(l, row)
+    let v = (if m.what == "area" { a } else { p }) / measureFactor(m.unit)
+    if v != v {
+        return v
+    }
+    let scale = pow(10.0, measureDecimals(m.unit))
+    round(v * scale) / scale
 }

@@ -30,6 +30,9 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
     state csvText = ""
     state csvColumns = core.CsvColumns()
     state showAbout = false
+    // The guide (guide.tsl), in a window of its own, and its topic.
+    state showGuide = false
+    state guideTopic = "start"
     state addingTiles = false
     state ticker = -1
     state lastKey = ""
@@ -77,6 +80,17 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
     state dragId = -1
     state dragRows: [Int] = []
     state dragFrom: [Float] = []
+    // Updates (core/update.tsl), and what to run as Mapline quits to put
+    // in one downloaded quietly.
+    state up = core.Updater()
+    // The elevation under the mouse (core/elevation.tsl): decoded tiles,
+    // the place asked about, and what the status bar says.
+    state elev = core.ElevationTiles()
+    state showElevation = true
+    state mouseLon = 0.0 / 0.0
+    state mouseLat = 0.0 / 0.0
+    state elevText = ""
+    state quitInstall = ""
 
     HSplit(size: pane) {
         LayersPane(ws: ws, current: current, featureTitle: featureTitle, feature: feature,
@@ -84,6 +98,7 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
                    osm: osmActions(), rowActions: RowActions(select: { id in selectLayer(id) }, table: { id in openTable(id) }, edit: { id in startEdit(id) }))
             .frame(minWidth: 220)
         VStack(spacing: 0) {
+            UpdateBar(up: up, onInstall: { installUpdate() }, onRestart: { restartToUpdate() }, onCancel: { cancelUpdate() })
             HStack(spacing: 8) {
                 SearchField("Find a place", text: query)
                     .onSubmit { search() }
@@ -174,6 +189,9 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
             cartography.MapView(map: ws.map, northArrow: northArrow, legend: legend, selects: tool == "",
                                 onMouse: { lon, lat in
                 mouse = "{lat.formatted(decimals: 5)}°, {lon.formatted(decimals: 5)}°"
+                mouseLon = lon
+                mouseLat = lat
+                updateElevation(download: false)
             }, onClickAt: { lon, lat, hit in clickAt(lon, lat, hit) },
                                 sketch: if tool == "measure" { measurePts } else if tool == "edit" { drawPts } else { emptyPts() },
                                 sketchClosed: if tool == "measure" { measureArea } else { editKind() == .polygon },
@@ -203,11 +221,28 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
         }
         Spacer()
         Text(mouse)
+        if showElevation && elevText != "" {
+            Text(elevText)
+                .tooltip("Terrain Tiles (Mapzen, on AWS): SRTM, GMTED, ETOPO1, NED and others; below the sea, its depth")
+        }
         Text("1:{cartography.groupedNumber(ws.map.scaleDenominator())}")
     }
     .menuBar {
         Menu("Mapline") {
             MenuItem("About Mapline") { showAbout = true }
+            MenuItem("Check for Updates…") { checkForUpdates(manual: true) }
+            MenuDivider()
+            MenuItem("Check for Updates Automatically", checked: up.settings.autoCheck) {
+                up.settings.autoCheck = !up.settings.autoCheck
+                core.saveUpdateSettings(up)
+                askBeforeInstalling()
+            }
+            MenuItem("Install Updates Automatically", checked: up.settings.autoCheck && up.settings.autoInstall) {
+                up.settings.autoInstall = !up.settings.autoInstall
+                core.saveUpdateSettings(up)
+                askBeforeInstalling()
+            }
+            .disabled(!up.settings.autoCheck)
         }
         Menu("File") {
             MenuItem("New Map", shortcut: "cmd+n") { newMap() }
@@ -234,6 +269,7 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
             MenuDivider()
             MenuItem("Legend", shortcut: "cmd+l", checked: legend) { legend = !legend }
             MenuItem("North Arrow", checked: northArrow) { northArrow = !northArrow }
+            MenuItem("Elevation in the Status Bar", checked: showElevation) { showElevation = !showElevation }
             Menu("Basemap") {
                 for n in core.basemapNames() {
                     MenuItem(n, checked: ws.basemap == n) { ws.setBasemap(n) }
@@ -280,6 +316,21 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
                 feature = []
             }
         }
+        Menu("Help") {
+            MenuItem("Mapline Guide", shortcut: "cmd+?") { openGuide("start") }
+            MenuItem("Drawing and Editing") { openGuide("drawing") }
+            MenuItem("Keyboard Shortcuts") { openGuide("shortcuts") }
+            MenuDivider()
+            MenuItem("Mapline Website") {
+                let _ok = openURL("https://mapline.syncster.dev")
+            }
+            MenuItem("Privacy") {
+                let _ok = openURL("https://mapline.syncster.dev/privacy.html")
+            }
+            MenuItem("Report a Problem…") {
+                let _ok = openURL("mailto:admin@syncster.dev?subject=Mapline%20{core.currentVersion()}")
+            }
+        }
     }
     .sheet(isPresented: csvOpen) {
         CsvSheet(ws: ws, path: csvPath, text: csvText, columns: csvColumns) { message in
@@ -296,7 +347,14 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
         // Offline place names follow the scale, and changes are kept
         // once they've settled for a second.
         if ticker < 0 {
-            ticker = every(seconds: 0.25) { tick() }
+            ticker = every(seconds: 0.25) {
+                tick()
+                updateElevation(download: true)
+                if up.stage == "" && core.shouldAutoCheck(up, after: core.checkWhileOpen) {
+                    checkForUpdates(manual: false)
+                }
+            }
+            updateStartUp()
         }
         if !based {
             base = ws
@@ -307,7 +365,132 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
     .onOpenFile { path in openPath(path) }
     .onCloseRequest {
         keep()
+        // An update downloaded quietly goes in once Mapline is gone.
+        core.installAtQuit(quitInstall)
         closeWindow()
+    }
+
+    Window("Mapline Guide", isOpen: showGuide, width: 860, height: 640) {
+        GuideView(topic: guideTopic)
+    }
+
+    // The elevation under the mouse, from a tile in memory, or on this
+    // computer; otherwise (with `download`, as the mouse rests) its tile is
+    // downloaded, one at a time.
+    fn updateElevation(download: Bool) {
+        if !showElevation || mouseLon != mouseLon {
+            return
+        }
+        let z = core.elevationZoom(scale: ws.map.scaleDenominator(), lat: mouseLat)
+        if let v = elev.lookup(mouseLon, mouseLat, z: z) {
+            elevText = core.elevationText(v)
+            return
+        }
+        let (x, y, _px, _py) = core.elevationTileAt(mouseLon, mouseLat, z: z)
+        if elev.load(z, x, y) {
+            if let v = elev.lookup(mouseLon, mouseLat, z: z) {
+                elevText = core.elevationText(v)
+            }
+            return
+        }
+        elevText = "Elev. …"
+        if !download || elev.loading != "" {
+            return
+        }
+        let key = "{z}-{x}-{y}"
+        elev.loading = key
+        let _job = core.downloadElevationTile(z, x, y) { ok in
+            elev.loading = ""
+            if !ok {
+                elev.failed.append(key)
+                elevText = ""
+            }
+        }
+    }
+
+    fn openGuide(_ topic: String) {
+        guideTopic = topic
+        showGuide = true
+    }
+
+    // ----- updates (core/update.tsl) -----
+
+    // As Mapline starts: what's remembered, which file Mapline runs from
+    // (for replacing its app bundle), and a check when one is due. Nothing
+    // in a scripted run that names no feed of its own.
+    fn updateStartUp() {
+        core.loadUpdateSettings(up)
+        if !core.updatesAllowed() {
+            return
+        }
+        // (Known at once: asking `ps` in the background lost the race with
+        // a fast feed, and the update was offered instead of put in quietly.)
+        up.appPath = appPath()
+        if core.shouldAutoCheck(up, after: core.checkAtStart) {
+            checkForUpdates(manual: false)
+        }
+    }
+
+    // Asks the release feed whether a newer Mapline is out; one found when
+    // nobody asked is downloaded without a word.
+    fn checkForUpdates(manual: Bool) {
+        if core.beginCheck(up, manual: manual) {
+            fetch(url: core.updateFeed()) { text in
+                core.takeFeed(up, text)
+                if up.stage == "quiet" {
+                    installQuietly()
+                }
+            }
+        }
+    }
+
+    // Downloads the newer Mapline quietly, to be installed when it quits.
+    fn installQuietly() {
+        up.progress = 0.0
+        up.job = download(url: up.entry.url, to: core.updateFile(up.entry), progress: { fraction in
+            up.progress = fraction
+        }) { ok in
+            quitInstall = core.finishQuietDownload(up, ok)
+        }
+    }
+
+    // Downloads the newer Mapline, checks it, and quits to let it in (it
+    // starts again).
+    fn installUpdate() {
+        up.stage = "downloading"
+        up.progress = 0.0
+        up.job = download(url: up.entry.url, to: core.updateFile(up.entry), progress: { fraction in
+            up.progress = fraction
+        }) { ok in
+            if core.finishDownload(up, ok) {
+                keep()
+                quit()
+            }
+        }
+    }
+
+    // Installs the update waiting for Mapline to quit now, and starts it again.
+    fn restartToUpdate() {
+        quitInstall = ""
+        if core.startInstall(up) {
+            keep()
+            quit()
+        }
+    }
+
+    // Installing without asking was switched off: an update downloaded and
+    // waiting for Mapline to quit is offered in the bar instead.
+    fn askBeforeInstalling() {
+        if up.stage == "ready" && !(up.settings.autoCheck && up.settings.autoInstall) {
+            quitInstall = ""
+            up.stage = "available"
+        }
+    }
+
+    fn cancelUpdate() {
+        cancelRequest(up.job)
+        up.stage = ""
+        quitInstall = ""
     }
 
     // ----- layers -----
@@ -1067,12 +1250,12 @@ fn emptyPts() -> [Float] {
 view AboutSheet() {
     VStack(spacing: 8) {
         Text("Mapline").font(size: 20, weight: .bold)
-        Text("Version 0.5.0").color(.secondary)
+        Text("Version {core.currentVersion()}").color(.secondary)
         Text("Maps from your files and your own points, lines and polygons: basemaps, styles, labels, attributes and measuring.")
             .font(size: 12)
         Text("Alexius Academia")
         Link("syncster.dev", url: "https://syncster.dev")
-        Text("Map data © OpenStreetMap contributors and the basemap providers; place search by Nominatim.")
+        Text("Map data © OpenStreetMap contributors and the basemap providers; place search by Nominatim; elevations from Terrain Tiles (Mapzen, on AWS: SRTM, GMTED, ETOPO1, NED and others).")
             .font(size: 11)
             .color(.secondary)
         Button("OK") { dismiss() }

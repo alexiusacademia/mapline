@@ -39,7 +39,10 @@ every push to main).
   what SimpleMap kept in `~/Library/Application Support/SimpleMap/`. **Edit → Undo** (Cmd+Z)
   and **Redo** step back and forth through changes to the map (the last 40).
 - **Map (right):** pan, zoom, fit, scale bar, optional legend and north
-  arrow; a place search (OpenStreetMap Nominatim) above it.
+  arrow; a place search (OpenStreetMap Nominatim) above it. The status bar
+  shows the latitude, longitude and **elevation** under the mouse
+  (Terrain Tiles on AWS, Terrarium PNGs read with `readImage`, kept in
+  the data folder's `elevation/`; View menu turns it off).
 - **Files:** GeoJSON, Shapefile, GeoPackage, KML, KMZ, GPX, WKT, GeoTIFF,
   ASCII grid, SRTM — from Add Layers…, or dropped on the window. A layer's
   **Export…** writes GeoJSON, Shapefile, GeoPackage, CSV (longitude and
@@ -95,6 +98,10 @@ every push to main).
   them; a CSV's become them), filled in as points are added and moved;
   typing one in the table moves the point, and they can't be renamed or
   made another kind (adding one fills it in).
+  A polygon layer's right-click menu adds **area** (m², ha, km², acres)
+  and **perimeter** (m, km, ft, mi) columns, geodesic on WGS 84 (holes
+  subtract), worked out again whenever its shapes change, locked like lon
+  and lat, and kept in projects.
 - **Tiles of your own** (File → Add Tiles, or View → Basemap → Add Your
   Own…): an XYZ address (`https://…/{z}/{x}/{y}.png`) or a WMS service
   (its layers are asked of it), added as a layer or kept as a basemap of
@@ -102,6 +109,13 @@ every push to main).
 - **Projects:** `.mapline` (JSON; SimpleMap's `.smap` projects open too), kept up to date automatically once saved. Layers from files are saved by path;
   layers made in the app (CSV, search results) or changed are saved inside.
 - Export the map as a PNG.
+- **Updates:** Mapline looks for a newer version as it starts (at most
+  once an hour) and every six hours while open, downloads it quietly,
+  checks its SHA-256 and that it's signed by the same developer, and puts
+  it in when you quit. Mapline > Check for Updates… asks now; two menu
+  items turn the looking and the quiet installing off (then a bar offers
+  the update). Settings in `updates.json` beside the session;
+  `MAPLINE_UPDATE_FEED` points at another feed (a `file://` one works).
 
 ## Packages
 
@@ -110,6 +124,20 @@ tessel run tools/make_icon.tsl                      # icon.png
 tessel build . --bundle -o build/dist/mapline      # build/dist/Mapline.app
 tessel build . --windows --bundle -o build/dist/mapline   # build/dist/Mapline Setup.exe
 ```
+
+## Releases
+
+```sh
+tools/gcs-setup.sh                 # once: the public bucket gs://mapline-releases
+tools/publish.sh                   # macOS (signed, notarized .dmg) and Windows (.exe)
+tools/publish.sh macos --dry-run   # one system; see what would happen
+```
+
+`tools/publish.sh` builds (`tools/package.sh`, `tools/package-windows.sh`),
+uploads to `gs://mapline-releases/updates/<version>/`, writes the feed
+`updates/latest.json` (which the updater and the website's download buttons
+read) and commits and pushes `website/downloads.json`. Change the version in
+`tessel.toml` first.
 
 ## Build and test
 

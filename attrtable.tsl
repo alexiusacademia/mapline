@@ -103,7 +103,9 @@ view AttributeTable(ws: bind core.Workspace, id: Int, order: [Int], sortColumn: 
         if !ws.setCell(id, row: rowAt(r), column: c, text: text) {
             let l = ws.map.layers[ws.indexOf(id) ?? 0]
             let coords = core.pointCoordinateColumns(l)
-            if c == coords.0 || c == coords.1 {
+            if ws.isMeasured(id, column: c) {
+                showNotice("“{l.columns[c].name}” is worked out from the shapes: change a shape and it follows")
+            } else if c == coords.0 || c == coords.1 {
                 showNotice("“{text}” isn't a {if c == coords.0 { "longitude (-180 to 180)" } else { "latitude (-90 to 90)" }}")
             } else {
                 showNotice("“{text}” isn't a {if l.columns[c].kind == .int { "whole number" } else { "number" }}")

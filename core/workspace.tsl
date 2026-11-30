@@ -40,6 +40,8 @@ public struct LayerInfo {
     filterField: String = ""
     filterOp: String = "="
     filterValue: String = ""
+    /// Columns worked out from a polygon layer's shapes (area, perimeter).
+    measured: [MeasuredColumn] = []
 }
 
 /// A folder of layers.
@@ -967,6 +969,74 @@ public struct Workspace {
     }
 
     /// Adds an empty column to a layer; "" when done, else why not.
+    /// Adds a column of each shape's area or perimeter (`what`) in a unit
+    /// to a polygon layer, worked out now and again whenever the shapes
+    /// change; "" when done, else why not.
+    fn addMeasuredColumn(_ id: Int, what: String, unit: String) -> String {
+        if let i = indexOf(id) {
+            if map.layers[i].kind != .vector || map.layers[i].geomKind != .polygon {
+                return "Only a layer of polygons has areas and perimeters"
+            }
+            let name = measuredColumnName(what, unit: unit)
+            if measuredIndex(i, name) >= 0 {
+                return "“{name}” is there already"
+            }
+            let problem = columnNameProblem(map.layers[i], name, except: -1)
+            if problem != "" {
+                return problem
+            }
+            map.layers[i].addColumn(name: name, kind: .float)
+            infos[i].measured.append(MeasuredColumn(column: name, what: what, unit: unit))
+            map.layers[i].modified = true
+            changed(i)
+            return ""
+        }
+        "There's no such layer"
+    }
+
+    /// The place in `infos[i].measured` of the measured column called
+    /// `name` (-1: it isn't one).
+    fn measuredIndex(_ i: Int, _ name: String) -> Int {
+        let lower = name.lowercase()
+        infos[i].measured.firstIndex(where: { m in m.column.lowercase() == lower }) ?? -1
+    }
+
+    /// Whether a layer's column is worked out from its shapes.
+    fn isMeasured(_ id: Int, column: Int) -> Bool {
+        if let i = indexOf(id) {
+            if column >= 0 && column < map.layers[i].columns.count {
+                return measuredIndex(i, map.layers[i].columns[column].name) >= 0
+            }
+        }
+        false
+    }
+
+    /// Works out a layer's measured columns again from its shapes (a
+    /// column that's gone is forgotten).
+    fn syncMeasured(_ i: Int) {
+        if infos[i].measured.isEmpty {
+            return
+        }
+        var kept: [MeasuredColumn] = []
+        for m in infos[i].measured {
+            let lower = m.column.lowercase()
+            if let c = map.layers[i].columns.firstIndex(where: { col in col.name.lowercase() == lower }) {
+                kept.append(m)
+                if map.layers[i].columns[c].kind != .float {
+                    map.layers[i].columns[c] = convertedColumn(map.layers[i].columns[c], kind: .float, coordinate: false).0
+                }
+                for r in 0..map.layers[i].geoms.count {
+                    let v = measuredValue(map.layers[i], r, m)
+                    let old = map.layers[i].columns[c].number(r)
+                    if (old != old) != (v != v) || (v == v && old != v) {
+                        map.layers[i].columns[c].set(r, to: if v == v { cartography.Value.num(value: v) } else { cartography.Value.null })
+                    }
+                }
+            }
+        }
+        infos[i].measured = kept
+    }
+
     fn addColumn(_ id: Int, name: String, kind: cartography.FieldKind) -> String {
         if let i = indexOf(id) {
             if map.layers[i].kind != .vector {
@@ -1006,8 +1076,9 @@ public struct Workspace {
                 return 0
             }
             let (px, py) = pointCoordinateColumns(map.layers[i])
-            if column == px || column == py {
-                // A point's longitude or latitude stays decimal degrees.
+            if column == px || column == py || isMeasured(id, column: column) {
+                // A point's longitude or latitude stays decimal degrees, and
+                // an area or perimeter a number.
                 return 0
             }
             let (x, y) = coordinateColumns(map.layers[i])
@@ -1051,6 +1122,9 @@ public struct Workspace {
                 return problem
             }
             let old = map.layers[i].columns[column].name
+            if measuredIndex(i, old) >= 0 && old != name.trim() {
+                return "“{old}” is worked out from the shapes; it keeps its name"
+            }
             if map.layers[i].kind == .vector && map.layers[i].geomKind == .point && coordinateName(old) != coordinateName(name) {
                 let (x, y) = pointCoordinateColumns(map.layers[i])
                 if column == x || column == y {
@@ -1093,6 +1167,10 @@ public struct Workspace {
             if column < 0 || column >= map.layers[i].columns.count || row < 0 || row >= map.layers[i].geoms.count {
                 return false
             }
+            // An area or perimeter comes from the shape.
+            if isMeasured(id, column: column) {
+                return false
+            }
             // A point's longitude or latitude moves the point.
             let (x, y) = pointCoordinateColumns(map.layers[i])
             if column == x || column == y {
@@ -1122,6 +1200,7 @@ public struct Workspace {
     // After a layer's features or values change: drawn again, labels and
     // filter worked out again.
     fn changed(_ i: Int) {
+        syncMeasured(i)
         map.refresh(i)
         if madeLabels(i) || map.layers[i].labels.field != "" {
             applyLabelTexts(i)
