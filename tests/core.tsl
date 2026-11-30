@@ -501,6 +501,20 @@ test "points are added, moved and deleted" {
     expect(ws.addPoint(lines, lon: 0.0, lat: 0.0) == -1)
 }
 
+test "a CSV layer's lon and lat columns follow its points" {
+    var ws = core.startWorkspace(basemap: "None")
+    let id = ws.addLayer(cartography.readCSV("name,Longitude,lat,x\nA,120.5,15.5,7\n", name: "Towns", x: "Longitude", y: "lat").value() ?? cartography.Layer())
+    let i = ws.indexOf(id) ?? 0
+    expect(core.coordinateColumns(ws.map.layers[i]) == (1, 2))
+    let sites = ws.newPointLayer("Sites")
+    expect(core.coordinateColumns(ws.map.layers[ws.indexOf(sites) ?? 0]) == (-1, -1))
+    let row = ws.addPoint(id, lon: 121.25, lat: 14.5)
+    let cols = ws.map.layers[i].columns
+    expect(row == 1 && cols[1].display(1) == "121.25" && cols[2].display(1) == "14.5" && cols[3].display(1) == "")
+    ws.movePoint(id, row: 0, lon: 119.0, lat: 16.0)
+    expect(cols.count == 4 && ws.map.layers[i].columns[1].display(0) == "119" && ws.map.layers[i].columns[2].display(0) == "16")
+}
+
 test "distances and areas on the ellipsoid" {
     // Manila to Cebu: about 571 km (geodesic).
     let d = core.measuredLength([120.98, 14.6, 123.9, 10.3])

@@ -1,7 +1,7 @@
 // SimpleMap core: place names as a layer of the list, from two sources.
 // Online: Esri's transparent tiles of place names and borders (keyless),
 // for any basemap that has no names of its own. Offline: Natural Earth's
-// 7,342 populated places (public domain) in data/places.geojson, drawn by
+// 7,342 populated places (public domain) in data/places.csv, drawn by
 // cartography with halos; more of them show as the map zooms in (by
 // Natural Earth's scale rank), and they can be styled like any layer.
 //
@@ -28,16 +28,25 @@ public fn onlinePlaceNames() -> cartography.Layer {
                          name: onlinePlacesName(), attribution: "Labels © Esri", maxZoom: 19)
 }
 
-/// Where the offline place names come from: compiled into the app (see
-/// placesdata.tsl), so this is only a name for projects.
+/// The offline place names' file, data/places.csv: one of the app's
+/// assets, in appFolder(). Programs that use core from a folder below the
+/// app's (the tests, tools/shots) find it a few folders up.
 public fn placesFile() -> String {
-    "places"
+    var folder = appFolder()
+    for _k in 0..4 {
+        let f = joinPath(folder, "data/places.csv")
+        if fileExists(f) {
+            return f
+        }
+        folder = folder.folder
+    }
+    joinPath(appFolder(), "data/places.csv")
 }
 
-/// The offline place names as a styled point layer (`path` is kept for
-/// older callers; the names are always the ones compiled in).
+/// The offline place names from `path` (placesFile()) as a styled point layer.
 public fn offlinePlaceNames(_ path: String) -> Result<cartography.Layer> {
-    let layer = try cartography.readCSV(placesCsv(), name: offlinePlacesName(), x: "lon", y: "lat")
+    let text = try readText(path)
+    let layer = try cartography.readCSV(text, name: offlinePlacesName(), x: "lon", y: "lat")
     Result.ok(value: stylePlaces(layer))
 }
 

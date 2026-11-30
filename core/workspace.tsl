@@ -723,11 +723,25 @@ public struct Workspace {
             }
             let g = cartography.reprojected(cartography.pointGeometry(lon, lat), from: cartography.lonLat(), to: map.layers[i].crs)
             map.layers[i].addFeature(g)
+            let row = map.layers[i].geoms.count - 1
+            putCoordinates(i, row, lon, lat)
             map.layers[i].modified = true
             changed(i)
-            return map.layers[i].geoms.count - 1
+            return row
         }
         -1
+    }
+
+    // Writes a point's place into its layer's longitude and latitude
+    // columns, if it has them, so they never disagree with the map.
+    fn putCoordinates(_ i: Int, _ row: Int, _ lon: Float, _ lat: Float) {
+        let (x, y) = coordinateColumns(map.layers[i])
+        if x >= 0 {
+            map.layers[i].columns[x].set(row, to: cellValue(map.layers[i].columns[x], lon.formatted(decimals: 6)) ?? cartography.Value.null)
+        }
+        if y >= 0 {
+            map.layers[i].columns[y].set(row, to: cellValue(map.layers[i].columns[y], lat.formatted(decimals: 6)) ?? cartography.Value.null)
+        }
     }
 
     /// Moves a point of a layer to a longitude and latitude.
@@ -737,6 +751,7 @@ public struct Workspace {
                 return
             }
             map.layers[i].geoms[row] = cartography.reprojected(cartography.pointGeometry(lon, lat), from: cartography.lonLat(), to: map.layers[i].crs)
+            putCoordinates(i, row, lon, lat)
             map.layers[i].modified = true
             changed(i)
         }

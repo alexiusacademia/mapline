@@ -10,7 +10,7 @@
 # Date: 2026-11-30
 set -e
 cd "$(dirname "$0")/.."
-TESSEL=${TESSEL:-$HOME/.tessel/versions/v0.24.1/tessel}
+TESSEL=${TESSEL:-$HOME/.tessel/versions/v0.25.0/tessel}
 OUT=$PWD/build/shots
 SHOTS=$PWD/website/assets/screenshots
 mkdir -p "$OUT" "$SHOTS"

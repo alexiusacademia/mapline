@@ -67,6 +67,7 @@ view AttributeTable(ws: bind core.Workspace, id: Int, order: [Int], sortColumn: 
                 }
             }
         }
+        .id("attributes")
     }
     .sheet(isPresented: addingRow) {
         AddRowSheet(ws: ws, id: id, onAdded: { row in onAdded(row) })

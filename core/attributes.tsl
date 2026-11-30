@@ -53,6 +53,24 @@ public fn cellValue(_ c: cartography.Column, _ typed: String) -> cartography.Val
     nil
 }
 
+/// The columns of a point layer that hold its points' longitude and
+/// latitude, as a CSV brings them (lon, lng, longitude, lat, latitude…);
+/// -1 where there's none. Only names that can only mean degrees count, so
+/// an x or easting column (perhaps in metres) is left alone.
+public fn coordinateColumns(_ l: cartography.Layer) -> (Int, Int) {
+    var lon = -1
+    var lat = -1
+    for (c, col) in l.columns.enumerated() {
+        let plain = col.name.lowercase().replace(" ", with: "").replace("_", with: "").replace("-", with: "")
+        if lon < 0 && ["lon", "long", "lng", "longitude"].contains(plain) {
+            lon = c
+        } else if lat < 0 && ["lat", "latitude"].contains(plain) {
+            lat = c
+        }
+    }
+    (lon, lat)
+}
+
 /// The tests a filter can make.
 public fn filterOps() -> [String] {
     ["=", "≠", "<", "≤", ">", "≥", "contains", "is empty", "is not empty"]

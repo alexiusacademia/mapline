@@ -8,7 +8,7 @@
 # Date: 2026-11-24
 set -e
 cd "$(dirname "$0")/.."
-TESSEL=${TESSEL:-$HOME/.tessel/versions/v0.24.1/tessel}
+TESSEL=${TESSEL:-$HOME/.tessel/versions/v0.25.0/tessel}
 OUT=${OUT:-$PWD/build/smoke}
 S=$PWD/samples
 mkdir -p "$OUT"
@@ -124,6 +124,7 @@ answer \"$S/countries.geojson\"; click \"Add Layers…\"; wait 1
 answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"; wait 1
 rightclick \"ph-cities\"; click \"Attribute Table\"; wait 0.5
 click \"Add Row…\"; wait 0.3
+snapshot $OUT/9-addrow.png
 click \"120.98\"; type 121°00'00\"E; click \"14.60\"; type 14.5; key tab; type Test Town
 click \"Add Point\"; wait 0.5
 click \"Add on Map\"; wait 0.2; click 600 300; wait 0.5

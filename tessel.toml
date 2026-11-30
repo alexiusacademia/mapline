@@ -1,4 +1,4 @@
-tessel = "0.24.1"
+tessel = "0.25.0"
 
 [app]
 name = "SimpleMap"
@@ -9,6 +9,8 @@ author = "Alexius Academia"
 copyright = "© 2026 Alexius Academia"
 icon = "icon.png"
 category = "productivity"
+# The offline place names (made by tools/places/make_csv.py).
+assets = ["data/places.csv"]
 
 [[app.documents]]
 name = "SimpleMap Project"

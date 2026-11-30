@@ -1,7 +1,9 @@
 // SimpleMap: adds a point to a point layer from its attribute table. The
 // place is typed as a longitude and latitude (decimal degrees, or degrees,
 // minutes and seconds like 15°05'32.4"N), and any of the layer's fields
-// can be filled in; the rest stay empty, to be filled in the table.
+// can be filled in; the rest stay empty, to be filled in the table. A
+// layer's own longitude and latitude columns (a CSV's lon and lat) aren't
+// asked for again: they're filled in from the place.
 //
 // Author: Alexius Academia
 // Date: 2026-11-30
@@ -17,6 +19,7 @@ view AddRowSheet(ws: bind core.Workspace, id: Int, onAdded: fn(Int)) {
 
     let i = ws.indexOf(id) ?? 0
     let layer = ws.map.layers[i]
+    let coords = core.coordinateColumns(layer)
 
     VStack(spacing: 12, alignment: .leading) {
         Text("Add a point to “{layer.name}”").font(size: 15, weight: .semibold)
@@ -33,9 +36,11 @@ view AddRowSheet(ws: bind core.Workspace, id: Int, onAdded: fn(Int)) {
                 }
                 if values.count == layer.columns.count {
                     for (c, col) in layer.columns.enumerated() {
-                        GridRow {
-                            Text(col.name)
-                            TextField(if col.isNumeric() { "number" } else { "" }, text: values[c]).frame(width: 220)
+                        if c != coords.0 && c != coords.1 {
+                            GridRow {
+                                Text(col.name)
+                                TextField(if col.isNumeric() { "number" } else { "" }, text: values[c]).frame(width: 220)
+                            }
                         }
                     }
                 }

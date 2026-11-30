@@ -440,12 +440,14 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
         }
     }
 
-    // A feature just added: picked in the table, ready to fill in.
+    // A feature just added: picked in the table and scrolled to, ready to
+    // fill in.
     fn pickRow(_ row: Int) {
         tableKey = ""
         syncTable()
         if let r = tableOrder.index(of: row) {
             tablePicked = [r]
+            scrollTo(r, in: "attributes")
         }
     }
 

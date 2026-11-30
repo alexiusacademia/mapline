@@ -14,12 +14,13 @@ every push to main).
 - **Place names:** the T button (or Layer → Add Place Names) adds them as
   a layer you switch on and off like any other: **online** (Esri's
   transparent label tiles: detailed, needs the internet) or **offline**
-  (Natural Earth's 7,342 cities and towns, compiled into the app, more
+  (Natural Earth's 7,342 cities and towns, which come with the app, more
   as you zoom in, styled like any layer). Use them over a basemap without
   names: Esri Light Gray, Dark Gray or Shaded Relief (no names), or
   imagery. `tools/places` rebuilds `data/places.geojson` from Natural
   Earth's `ne_10m_populated_places_simple` shapefile, and
-  `python3 tools/places/embed.py` turns it into `core/placesdata.tsl`.
+  `python3 tools/places/make_csv.py` turns it into `data/places.csv`,
+  which the app carries as an asset (`[app] assets` in `tessel.toml`).
 - **Names from OpenStreetMap:** the T button (or Layer → Names from
   OpenStreetMap) downloads names for the area in view: **river and creek
   names**, **road names**, **barangay and locality names**, and **mountain
@@ -66,7 +67,8 @@ every push to main).
   ellipsoid (geodesics, from the geodesy package).
 - **Points by hand:** Layer → New Point Layer, or Edit Points on a point
   layer: click the map to add points (named in the table), or switch to
-  Move or Delete.
+  Move or Delete. A layer's own lon and lat columns (from a CSV) follow its
+  points as they're added and moved.
 - **Tiles of your own** (File → Add Tiles, or View → Basemap → Add Your
   Own…): an XYZ address (`https://…/{z}/{x}/{y}.png`) or a WMS service
   (its layers are asked of it), added as a layer or kept as a basemap of
@@ -86,7 +88,7 @@ tessel build . --windows --bundle -o build/dist/simplemap   # build/dist/SimpleM
 ## Build and test
 
 ```sh
-tessel build . -o build/simplemap   # Tessel 0.24.1 (tessel.toml pins it)
+tessel build . -o build/simplemap   # Tessel 0.25.0 (tessel.toml pins it)
 tessel test tests                   # core: order, groups, CSV, search, projects
 tools/smoke.sh                      # the app driven headless (snapshots in build/smoke)
 ```

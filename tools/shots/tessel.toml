@@ -1,4 +1,4 @@
-tessel = "0.24.1"
+tessel = "0.25.0"
 
 [dependencies]
 cartography = "0.2"
