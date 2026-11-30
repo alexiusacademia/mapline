@@ -1,16 +1,36 @@
 {
   "macos": {
-    "version": "0.6.0",
-    "url": "https://storage.googleapis.com/mapline-releases/updates/0.6.0/Mapline-0.6.0.dmg",
-    "sha256": "40158852a4ec317c2417cf85b3084a1c6c7c1a8a65d024645832ee0ed61d9d2b",
-    "size": 6819097,
+    "version": "0.7.0",
+    "url": "https://storage.googleapis.com/mapline-releases/updates/0.7.0/Mapline-0.7.0.dmg",
+    "sha256": "33a9dd2388096e0dbd6547c09cf29bc8ae10645717a6aff7e8b34e19caf4b16c",
+    "size": 6819278,
     "notes": ""
   },
   "windows": {
-    "version": "0.6.0",
-    "url": "https://storage.googleapis.com/mapline-releases/updates/0.6.0/Mapline-0.6.0-setup.exe",
-    "sha256": "644a3cdd82b15321f409fb5ad1afcf11e7ef840651bf432baae0fe399b65282f",
-    "size": 7343616,
+    "version": "0.7.0",
+    "url": "https://storage.googleapis.com/mapline-releases/updates/0.7.0/Mapline-0.7.0-setup.exe",
+    "sha256": "ec53f5832d60f69341c1be648766f1808a8b41de1a574caaf62a7b77df19f576",
+    "size": 7345664,
     "notes": ""
+  },
+  "linux": {
+    "version": "0.7.0",
+    "url": "https://storage.googleapis.com/mapline-releases/updates/0.7.0/Mapline-0.7.0-x86_64.AppImage",
+    "sha256": "dc61cf36526d841d86bc1bae7b739347560bcf10c4526f26aec7ab00da8c21b9",
+    "size": 12306936,
+    "notes": "",
+    "deb": "https://storage.googleapis.com/mapline-releases/updates/0.7.0/mapline_0.7.0_amd64.deb",
+    "debSha256": "e47651140d67a8a05ab4e6d6ef882881bc86e001638ecad7079c9a78536c5cf4",
+    "debSize": 11231820
+  },
+  "linuxArm": {
+    "version": "0.7.0",
+    "url": "https://storage.googleapis.com/mapline-releases/updates/0.7.0/Mapline-0.7.0-aarch64.AppImage",
+    "sha256": "ef43b93b11458c2f5bebf1cb5141e8cb2ab5007651f4d2a47f11b37cea2dab17",
+    "size": 11733512,
+    "notes": "",
+    "deb": "https://storage.googleapis.com/mapline-releases/updates/0.7.0/mapline_0.7.0_arm64.deb",
+    "debSha256": "1fbd6ab61e4dd8ae15c15b28d0184b99b2db896599247caa6b65da872bdba94f",
+    "debSize": 10664310
   }
 }
