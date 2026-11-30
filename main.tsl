@@ -50,6 +50,8 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     state tablePicked: [Int] = []
     state tableKey = ""
     state pickedKey = ""
+    // The layer picked in the pane (its id; -1: none).
+    state current = -1
     // The tool the map's clicks go to: "" (identify), "measure" or "edit".
     state tool = ""
     state measurePts: [Float] = []
@@ -59,9 +61,9 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     state moving = -1
 
     HSplit(size: pane) {
-        LayersPane(ws: ws, featureTitle: featureTitle, feature: feature,
+        LayersPane(ws: ws, current: current, featureTitle: featureTitle, feature: feature,
                    onAddFiles: { addFiles() }, onImportCsv: { importCsv() }, onAddPlaces: { online in addPlaces(online) },
-                   osm: osmActions(), rowActions: RowActions(table: { id in openTable(id) }, edit: { id in startEdit(id) }))
+                   osm: osmActions(), rowActions: RowActions(select: { id in selectLayer(id) }, table: { id in openTable(id) }, edit: { id in startEdit(id) }))
             .frame(minWidth: 220)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -144,7 +146,9 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
             if tableId >= 0 && ws.indexOf(tableId) != nil {
                 Divider()
                 AttributeTable(ws: ws, id: tableId, order: tableOrder, sortColumn: tableSort, ascending: tableUp,
-                               picked: tablePicked, onSort: { sortTable() }, onClose: { closeTable() })
+                               picked: tablePicked, addingOnMap: tool == "edit" && editId == tableId && editMode == "add",
+                               onAddOnMap: { toggleAddOnMap() }, onAdded: { row in pickRow(row) },
+                               onSort: { sortTable() }, onClose: { closeTable() })
                     .frame(height: 230)
             }
         }
@@ -349,20 +353,24 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
     // ----- keeping changes -----
 
     fn tick() {
-        ws.updatePlaces()
-        ws.updateCredit()
-        ws.updateLabelTexts()
-        ws.updateHidden()
+        // Only what changed is written: every write to the view's state
+        // redraws the window, and an idle map shouldn't be redrawn.
+        if ws.needsUpdate() {
+            ws.updatePlaces()
+            ws.updateCredit()
+            ws.updateLabelTexts()
+            ws.updateHidden()
+        }
         syncTable()
         let key = "{ws.map.vp.centerX},{ws.map.vp.centerY},{ws.map.vp.scale},{ws.map.version}"
         if key != lastKey {
             lastKey = key
             stable = 0
             pending = true
-        } else {
+        } else if pending {
             stable += 1
         }
-        if ws.dirty {
+        if ws.dirty && !pending {
             pending = true
         }
         if pending && stable >= 4 {
@@ -391,13 +399,54 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
 
     // ----- the attribute table -----
 
+    // A layer picked in the pane; an open table shows it instead.
+    fn selectLayer(_ id: Int) {
+        current = id
+        if tableId >= 0 && tableId != id {
+            if let i = ws.indexOf(id) {
+                if ws.map.layers[i].kind == .vector {
+                    if tool == "edit" {
+                        stopTool()
+                    }
+                    openTable(id)
+                }
+            }
+        }
+    }
+
     fn openTable(_ id: Int) {
+        current = id
         tableId = id
         tableSort = -1
         tableUp = true
         tablePicked = []
         tableKey = ""
         syncTable()
+    }
+
+    // The table's Add on Map: click-to-add on its layer, or stop.
+    fn toggleAddOnMap() {
+        if tool == "edit" && editId == tableId && editMode == "add" {
+            stopTool()
+        } else {
+            if tool == "measure" {
+                stopTool()
+            }
+            tool = "edit"
+            editId = tableId
+            editMode = "add"
+            moving = -1
+            ws.map.clearSelection()
+        }
+    }
+
+    // A feature just added: picked in the table, ready to fill in.
+    fn pickRow(_ row: Int) {
+        tableKey = ""
+        syncTable()
+        if let r = tableOrder.index(of: row) {
+            tablePicked = [r]
+        }
     }
 
     fn closeTable() {
@@ -562,11 +611,7 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
                 let row = ws.addPoint(editId, lon: lon, lat: lat)
                 if row >= 0 && tableId == editId {
                     // The new row, picked in the table, ready to be named.
-                    tableKey = ""
-                    syncTable()
-                    if let r = tableOrder.index(of: row) {
-                        tablePicked = [r]
-                    }
+                    pickRow(row)
                 }
             }
         }
@@ -693,6 +738,9 @@ app SimpleMap(title: "SimpleMap", width: 1200, height: 780, documentTypes: ["sma
 
     fn identify(_ hit: cartography.Hit?) {
         if let h = hit {
+            if h.layer < ws.infos.count {
+                selectLayer(ws.infos[h.layer].id)
+            }
             featureTitle = ws.map.layers[h.layer].name
             feature = ws.map.attributes(h).map { p in FieldValue(name: p.0, value: p.1) }
             if let fid = ws.featureId(layer: h.layer, row: h.row) {

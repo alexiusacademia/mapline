@@ -606,6 +606,31 @@ public struct Workspace {
         }
     }
 
+    /// Whether updatePlaces, updateCredit, updateLabelTexts or updateHidden
+    /// have anything to do. Reading only: the view's tick asks this first,
+    /// so an idle map isn't written to (and redrawn) four times a second.
+    fn needsUpdate() -> Bool {
+        let rank = placesRankFor(map.scaleDenominator())
+        var credit = ""
+        for i in 0..infos.count {
+            let f = infos[i]
+            let l = map.layers[i]
+            if f.role == placesRole() && f.shownRank != rank {
+                return true
+            }
+            if f.labelTemplate != "" && l.labelTexts.count != l.geoms.count {
+                return true
+            }
+            if f.filterField != "" && l.hidden.count != l.geoms.count {
+                return true
+            }
+            if isOsmRole(f.role) && l.visible {
+                credit = "Names © OpenStreetMap contributors"
+            }
+        }
+        map.credit != credit
+    }
+
     /// Shows the place names the scale calls for. Cheap when nothing
     /// changes, so it can run on every tick of the view.
     fn updatePlaces() {

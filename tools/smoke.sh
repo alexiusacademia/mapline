@@ -117,4 +117,24 @@ TESSEL_SCRIPT="size 1200 780; wait 1; tree" ./build/simplemap > "$OUT/8.log" 2>&
 check "$SIMPLEMAP_DATA/basemaps.json" '"name": "Mine"' "basemap of my own kept"
 check "$OUT/8.log" 'Text "Mine"' "basemap of my own chosen after a restart"
 
+# Layer picked in the pane; points added from the table, typed and clicked.
+rm -rf "$SIMPLEMAP_DATA"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+answer \"$S/countries.geojson\"; click \"Add Layers…\"; wait 1
+answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"; wait 1
+rightclick \"ph-cities\"; click \"Attribute Table\"; wait 0.5
+click \"Add Row…\"; wait 0.3
+click \"120.98\"; type 121°00'00\"E; click \"14.60\"; type 14.5; key tab; type Test Town
+click \"Add Point\"; wait 0.5
+click \"Add on Map\"; wait 0.2; click 600 300; wait 0.5
+tree
+click \"Stop Adding\"; wait 0.2
+click \"countries\"; wait 0.5
+snapshot $OUT/9-select.png
+tree" ./build/simplemap > "$OUT/9.log" 2>&1 || true
+check "$OUT/9.log" 'Text "Test Town"' "point added from the table with its name"
+check "$OUT/9.log" 'Text "10 features"' "point added on the map from the table"
+check "$OUT/9.log" 'Button "Stop Adding"' "table's Add on Map turns on adding"
+check "$OUT/9.log" 'Text "177 features"' "picking a layer moves the table to it"
+
 [ $fail = 0 ] && echo "smoke: all passed" || { echo "smoke: failures"; exit 1; }

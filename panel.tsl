@@ -3,7 +3,8 @@
 // together. Each row has an eye to show or hide it, a swatch of its look,
 // its name and a style button; a right click gives its menu; rows and
 // groups are dragged to reorder (a layer dropped on a group goes into it).
-// The feature last clicked on the map is listed at the bottom.
+// A click on a row selects the layer (highlighted). The feature last
+// clicked on the map is listed at the bottom.
 //
 // Author: Alexius Academia
 // Date: 2026-11-24
@@ -20,6 +21,7 @@ struct OsmActions {
 
 /// What a layer's row can ask of the window, by layer id.
 struct RowActions {
+    select: fn(Int)
     table: fn(Int)
     edit: fn(Int)
 }
@@ -30,7 +32,7 @@ struct FieldValue {
     value: String
 }
 
-view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldValue],
+view LayersPane(ws: bind core.Workspace, current: Int, featureTitle: String, feature: [FieldValue],
                 onAddFiles: fn(), onImportCsv: fn(), onAddPlaces: fn(Bool), osm: OsmActions, rowActions: RowActions) {
     state dropBottom = false
     state placesMenu = false
@@ -112,7 +114,7 @@ view LayersPane(ws: bind core.Workspace, featureTitle: String, feature: [FieldVa
                 for node in nodes {
                     match node {
                         .group(name) -> GroupRow(ws: ws, name: name).id("g:{name}")
-                        .layer(id) -> LayerRow(ws: ws, id: id, indent: ws.groupOf(id) != "", osm: osm, actions: rowActions).id("l:{id}")
+                        .layer(id) -> LayerRow(ws: ws, id: id, selected: id == current, indent: ws.groupOf(id) != "", osm: osm, actions: rowActions).id("l:{id}")
                     }
                 }
                 // Dropping below the last row: to the bottom, out of groups.
@@ -192,7 +194,7 @@ view LayerSwatch(layer: cartography.Layer) {
     .frame(width: 16, height: 16)
 }
 
-view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool, osm: OsmActions, actions: RowActions) {
+view LayerRow(ws: bind core.Workspace, id: Int, selected: Bool, indent: Bool, osm: OsmActions, actions: RowActions) {
     state filtering = false
     state targeted = false
     state styling = false
@@ -231,8 +233,9 @@ view LayerRow(ws: bind core.Workspace, id: Int, indent: Bool, osm: OsmActions, a
             }
     }
     .padding(horizontal: 6, vertical: 4)
-    .background(if targeted { .highlight } else { .clear }, radius: 4)
-    .hoverBackground(.lightGray, radius: 4)
+    .background(if targeted { .rgba(0, 122, 255, 0.28) } else if selected { .highlight } else { .clear }, radius: 4)
+    .hoverBackground(if selected { .highlight } else { .lightGray }, radius: 4)
+    .onTap { actions.select(id) }
     .draggable("l:{id}")
     .dropTarget(isTargeted: targeted) { payload, x, y in
         dropOn(payload, below: y > 12)
