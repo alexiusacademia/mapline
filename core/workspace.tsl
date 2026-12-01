@@ -958,6 +958,15 @@ public struct Workspace {
         }
     }
 
+    /// A layer's opacity (0.05 to 1), from the slider under its row.
+    fn setOpacity(_ id: Int, _ value: Float) {
+        if let i = indexOf(id) {
+            map.layers[i].opacity = value.clamped(min: 0.05, max: 1.0)
+            map.version += 1
+            dirty = true
+        }
+    }
+
     /// Deletes features of a layer.
     fn deleteFeatures(_ id: Int, rows: [Int]) {
         if let i = indexOf(id) {

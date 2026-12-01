@@ -41,7 +41,7 @@ view ColumnsSheet(ws: bind core.Workspace, id: Int) {
                                     Icon(.lock).color(.secondary)
                                     Text(layer.columns[c].name)
                                 }
-                                .frame(width: 220, alignment: .leading)
+                                .frame(width: 220, height: 28, alignment: .leading)
                                 .tooltip(if ws.isMeasured(id, column: c) { "Worked out from the shapes, and kept in step with them" } else { "Read from the points; editing it in the table moves the point" })
                             } else {
                                 TextField(layer.columns[c].name, text: names[c]).frame(width: 220)
@@ -87,7 +87,9 @@ view ColumnsSheet(ws: bind core.Workspace, id: Int) {
                 }
             }
         }
-        .frame(maxHeight: 360)
+        // As tall as its rows, up to a limit (a taller scroll area left a
+        // gap above and below them).
+        .frame(height: min(36.0 * Float(order.count + added.count) + 8.0, 360.0))
         Button("Add Column") {
             added.append("")
             kinds.append("text")

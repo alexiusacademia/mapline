@@ -31,41 +31,37 @@ view AddRowSheet(ws: bind core.Workspace, id: Int, onAdded: fn(Int)) {
             Text("Degrees, minutes, seconds").tag(true)
         }
         .frame(width: 340)
-        Scroll {
-            Grid(spacing: 8) {
-                GridRow {
-                    Text("Longitude").gridColumnAlignment(.trailing)
-                    if dms {
-                        DmsField(text: lon, latitude: false)
-                    } else {
-                        TextField("120.98", text: lon).frame(width: 220)
-                    }
+        Text("Where").font(size: 11, weight: .semibold).color(.secondary)
+        Grid(spacing: 8) {
+            GridRow {
+                Text("Longitude").frame(width: 90, alignment: .trailing)
+                if dms {
+                    DmsField(text: lon, latitude: false)
+                } else {
+                    TextField("120.98, or 120°58′E", text: lon).frame(width: 260).autofocus()
                 }
-                GridRow {
-                    Text("Latitude")
-                    if dms {
-                        DmsField(text: lat, latitude: true)
-                    } else {
-                        TextField("14.60", text: lat).frame(width: 220)
-                    }
-                }
-                if values.count == layer.columns.count {
-                    for (c, col) in layer.columns.enumerated() {
-                        if c != coords.0 && c != coords.1 {
-                            GridRow {
-                                Text(col.name)
-                                if col.isNumeric() {
-                                    TextField("number", text: values[c]).frame(width: 220)
-                                } else {
-                                    TextField("", text: values[c], lines: 3).frame(width: 220)
-                                }
-                            }
-                        }
-                    }
+            }
+            GridRow {
+                Text("Latitude").frame(width: 90, alignment: .trailing)
+                if dms {
+                    DmsField(text: lat, latitude: true)
+                } else {
+                    TextField("14.60, or 14°36′N", text: lat).frame(width: 260)
                 }
             }
         }
-        .frame(maxHeight: 320)
+        if fieldCount(layer, coords) > 0 {
+            Divider()
+            Text("Values (can be left empty)").font(size: 11, weight: .semibold).color(.secondary)
+            if fieldCount(layer, coords) > 5 {
+                Scroll {
+                    AddRowFields(layer: layer, coords: coords, values: values)
+                }
+                .frame(height: 300)
+            } else {
+                AddRowFields(layer: layer, coords: coords, values: values)
+            }
+        }
         if problem != "" {
             Text(problem).font(size: 11).color(.red)
         }
@@ -76,13 +72,24 @@ view AddRowSheet(ws: bind core.Workspace, id: Int, onAdded: fn(Int)) {
                 .disabled(lon.trim() == "" || lat.trim() == "")
         }
     }
-    .padding(16)
-    .frame(width: 440)
+    .padding(18)
+    .frame(width: 460)
     .onAppear {
         if !loaded {
             loaded = true
             values = layer.columns.map { _c in "" }
         }
+    }
+
+    // How many of the layer's fields are asked for (not its lon and lat).
+    fn fieldCount(_ l: cartography.Layer, _ coords: (Int, Int)) -> Int {
+        var n = 0
+        for c in 0..l.columns.count {
+            if c != coords.0 && c != coords.1 {
+                n += 1
+            }
+        }
+        n
     }
 
     fn add() {
@@ -112,5 +119,25 @@ view AddRowSheet(ws: bind core.Workspace, id: Int, onAdded: fn(Int)) {
         }
         onAdded(row)
         dismiss()
+    }
+}
+
+// The layer's fields to fill in for the new point (not its lon and lat).
+view AddRowFields(layer: cartography.Layer, coords: (Int, Int), values: bind [String]) {
+    Grid(spacing: 8) {
+        if values.count == layer.columns.count {
+            for (c, col) in layer.columns.enumerated() {
+                if c != coords.0 && c != coords.1 {
+                    GridRow {
+                        Text(col.name).frame(width: 90, alignment: .trailing)
+                        if col.isNumeric() {
+                            TextField("number", text: values[c]).frame(width: 260)
+                        } else {
+                            TextField("", text: values[c], lines: 3).frame(width: 260)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

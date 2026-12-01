@@ -38,7 +38,7 @@ view FilterSheet(ws: bind core.Workspace, id: Int) {
             if core.filterNeedsValue(op) {
                 GridRow {
                     Text("Value")
-                    TextField("value", text: value).frame(width: 200)
+                    TextField("value", text: value).frame(width: 200).autofocus()
                 }
             }
         }

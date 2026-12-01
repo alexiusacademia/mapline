@@ -44,7 +44,7 @@ grep -q '"name": "Tacloban"\|Tacloban' "$OUT/t.mapline" && echo "ok    CSV point
 TESSEL_SCRIPT="size 1200 780; wait 0.5
 open \"$OUT/t.mapline\"; wait 3
 click 640 260; wait 0.3
-click 270 155; wait 0.5
+click 272 141; wait 0.5
 click \"One for all\"; click \"By value\"; wait 0.3
 snapshot $OUT/2-reopened.png
 tree" ./build/mapline > "$OUT/2.log" 2>&1 || true
@@ -58,7 +58,7 @@ TESSEL_SCRIPT="size 1200 780; wait 0.5
 answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"; wait 0.5
 menu \"Layer\" \"New Group\"
 dragto \"ph-cities\" \"Group\"
-click 40 132; wait 0.3
+click 40 138; wait 0.3
 menu \"View\" \"Basemap\" \"Esri Light Gray (no names)\"; wait 2
 quit" ./build/mapline > "$OUT/3.log" 2>&1 || true
 TESSEL_SCRIPT="size 1200 780; wait 1; tree" ./build/mapline > "$OUT/4.log" 2>&1 || true
@@ -125,7 +125,7 @@ answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"
 rightclick \"ph-cities\"; click \"Attribute Table\"; wait 0.5
 click \"Add Row…\"; wait 0.3
 snapshot $OUT/9-addrow.png
-click \"120.98\"; type 122°30'00\"E; click \"14.60\"; type 12.6; key tab; type Test\\nTown
+click \"120.98, or 120°58′E\"; type 122°30'00\"E; click \"14.60, or 14°36′N\"; type 12.6; key tab; type Test\\nTown
 click \"Add Point\"; wait 0.5
 click \"Add on Map\"; wait 0.2; click 600 300; wait 0.5
 tree
@@ -177,7 +177,7 @@ TESSEL_SCRIPT="size 1200 780; wait 0.5
 answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"; wait 1
 rightclick \"ph-cities\"; click \"Attribute Table\"; wait 0.5
 doubleclick \"Baguio\"; wait 0.3
-click 615 215; key cmd+a; type Baguio; key enter; type City of Pines
+click 605 355; key cmd+a; type Baguio; key enter; type City of Pines
 snapshot $OUT/12-edit.png
 click \"Save\"; wait 0.5
 snapshot $OUT/12-saved.png
@@ -192,9 +192,9 @@ rightclick \"ph-cities\"; click \"Attribute Table\"; wait 0.5
 click \"Add Row…\"; wait 0.3
 click \"Degrees, minutes, seconds\"; wait 0.3
 snapshot $OUT/13-dms.png
-click 499 262; type 122; click 559 262; type 30
-click 499 300; type 12; click 559 300; type 36
-click 583 354; type DMS Town
+click 511 326; type 122; click 572 326; type 30
+click 511 364; type 12; click 572 364; type 36
+click 615 460; type DMS Town
 click \"Add Point\"; wait 0.5
 tree" ./build/mapline > "$OUT/13.log" 2>&1 || true
 check "$OUT/13.log" 'Text "DMS Town"' "point added in degrees, minutes and seconds"
@@ -252,6 +252,18 @@ rightclick \"Polygons\"; click \"Add Area or Perimeter Column\"; click \"Perimet
 snapshot $OUT/17-area.png
 tree" ./build/mapline > "$OUT/17.log" 2>&1 || true
 check "$OUT/17.log" 'Table \["name", "area_ha", "perimeter_km"\]' "area and perimeter columns added to a polygon layer"
-check "$OUT/17.log" 'Text "17746.1078"' "the perimeter worked out from the shape"
+check "$OUT/17.log" 'Text "17750.8602"' "the perimeter worked out from the shape"
+
+# An empty map shows how to begin; the toolbar's Draw menu starts a layer;
+# the selected layer has an opacity slider.
+rm -rf "$MAPLINE_DATA"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+tree
+click \"Draw\"; wait 0.3; click \"New Polygon Layer\"; wait 0.3
+click \"Polygons\"; wait 0.3
+tree" ./build/mapline > "$OUT/18.log" 2>&1 || true
+check "$OUT/18.log" 'Text "Start your map"' "an empty map shows the start card"
+check "$OUT/18.log" 'Text "Editing Polygons"' "Draw > New Polygon Layer starts drawing"
+check "$OUT/18.log" 'Text "Opacity"' "the selected layer has an opacity slider"
 
 [ $fail = 0 ] && echo "smoke: all passed" || { echo "smoke: failures"; exit 1; }

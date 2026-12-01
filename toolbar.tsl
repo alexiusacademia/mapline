@@ -1,0 +1,116 @@
+// Mapline: the pieces of the window's toolbar and status bar. A few icons
+// Tessel doesn't have (layers, a ruler, a pin, a mountain), drawn as SVG in
+// the text's color; a button with an icon and a label that shows when its
+// tool is on; a button that opens a small menu below it; and the status
+// bar's separated parts.
+//
+// Author: Alexius Academia
+// Date: 2026-12-01
+
+// An SVG icon in a 24 × 24 box, drawn in the view's color.
+fn svgIcon(_ body: String) -> String {
+    "<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>" + body + "</svg>"
+}
+
+/// Three sheets stacked: layers.
+fn iconLayers() -> String {
+    svgIcon("<path d='M12 3 2 8l10 5 10-5-10-5z'/><path d='m2 13 10 5 10-5'/><path d='m2 17.5 10 5 10-5' opacity='.55'/>")
+}
+
+/// A ruler, for measuring.
+fn iconRuler() -> String {
+    svgIcon("<path d='M3 15 15 3l6 6L9 21z'/><path d='m7 11 2 2M10 8l1.5 1.5M13 5l2 2M5.5 12.5 7 14'/>")
+}
+
+/// A polygon with its corners: drawing.
+fn iconDraw() -> String {
+    svgIcon("<path d='M5 6 17 4l3 10-9 6-7-6z'/><rect x='3' y='4' width='4' height='4' fill='currentColor' stroke='none'/><rect x='15' y='2' width='4' height='4' fill='currentColor' stroke='none'/><rect x='18' y='12' width='4' height='4' fill='currentColor' stroke='none'/><rect x='9' y='18' width='4' height='4' fill='currentColor' stroke='none'/><rect x='2' y='12' width='4' height='4' fill='currentColor' stroke='none'/>")
+}
+
+/// A pin: a place.
+fn iconPin() -> String {
+    svgIcon("<path d='M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z'/><circle cx='12' cy='10' r='2.5'/>")
+}
+
+/// A mountain: elevation.
+fn iconMountain() -> String {
+    svgIcon("<path d='m3 20 6.5-11 4 6.5 2.5-3.5L21 20z'/>")
+}
+
+/// The whole world in view.
+fn iconFit() -> String {
+    svgIcon("<path d='M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'/><circle cx='12' cy='12' r='3'/>")
+}
+
+/// A toolbar button: an icon (SVG, or one of Tessel's) and a label; `on`
+/// shows it pressed (its tool is in use).
+view ToolButton(svg: String = "", icon: IconName = .plus, label: String, tip: String = "", on: Bool = false, action: fn()) {
+    HStack(spacing: 6) {
+        if svg != "" {
+            Svg(svg).frame(width: 16, height: 16)
+        } else {
+            Icon(icon)
+        }
+        Text(label).font(size: 13)
+    }
+    .color(if on { .white } else { .primary })
+    .padding(horizontal: 10, vertical: 5)
+    .background(if on { .blue } else { .clear }, radius: 6)
+    .hoverBackground(if on { .blue } else { .lightGray }, radius: 6)
+    .tooltip(if tip == "" { label } else { tip })
+    .onTap { action() }
+}
+
+/// An icon alone that's a button, with room around it to hit.
+view IconButton(svg: String = "", icon: IconName = .plus, tip: String, action: fn()) {
+    HStack {
+        if svg != "" {
+            Svg(svg).frame(width: 16, height: 16)
+        } else {
+            Icon(icon)
+        }
+    }
+    .padding(5)
+    .hoverBackground(.lightGray, radius: 5)
+    .tooltip(tip)
+    .onTap { action() }
+}
+
+/// A thin upright line between toolbar groups or status bar parts.
+view Separator() {
+    Spacer()
+        .frame(width: 1, height: 16)
+        .background(.separator)
+}
+
+/// One part of the status bar: a small icon and its text.
+view StatusPart(svg: String, text: String, tip: String = "") {
+    HStack(spacing: 5) {
+        Svg(svg).frame(width: 12, height: 12).color(.secondary)
+        Text(text).font(size: 12)
+    }
+    .tooltip(tip)
+}
+
+/// A row of a toolbar button's little menu: an icon, a title and a line
+/// saying what it does.
+view MenuRow(svg: String = "", icon: IconName = .plus, title: String, note: String = "", action: fn()) {
+    HStack(spacing: 10, alignment: .top) {
+        if svg != "" {
+            Svg(svg).frame(width: 16, height: 16).color(.secondary)
+        } else {
+            Icon(icon).color(.secondary)
+        }
+        VStack(spacing: 1, alignment: .leading) {
+            Text(title).font(size: 13)
+            if note != "" {
+                Text(note).font(size: 11).color(.secondary)
+            }
+        }
+        Spacer()
+    }
+    .padding(horizontal: 8, vertical: 6)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .hoverBackground(.lightGray, radius: 5)
+    .onTap { action() }
+}

@@ -5,11 +5,16 @@ on the [cartography](https://cartography-package.syncster.dev) package.
 Website: https://mapline.syncster.dev (`website/`, deployed by Netlify on
 every push to main).
 
+- **Toolbar:** the place search, Add Layers…, Import CSV…, Draw (new
+  point, line or polygon layer, or edit the selected one), Measure
+  (highlighted while on), zoom to all, the guide. An empty map shows a
+  **Start your map** card. The status bar has the file, the latitude and
+  longitude and elevation under the mouse, and the scale.
 - **Layers pane (left):** basemap picker (OpenStreetMap, OpenTopoMap, Esri,
   USGS, or none); layers top-first, each with show/hide, a swatch, a style
   button and a right-click menu (zoom to, style, rename, move up/down, move
   to group, remove); groups (folders) that fold, hide and move as one;
-  drag rows to reorder (a layer dropped on a group goes into it, below the
+  an opacity slider under the selected layer; drag rows to reorder (a layer dropped on a group goes into it, below the
   last row goes to the bottom); the clicked feature's attributes below.
 - **Place names:** the T button (or Layer → Add Place Names) adds them as
   a layer you switch on and off like any other: **online** (Esri's

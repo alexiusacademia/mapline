@@ -32,6 +32,10 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
     state showAbout = false
     // The guide (guide.tsl), in a window of its own, and its topic.
     state showGuide = false
+    // The toolbar's Draw menu.
+    state drawMenu = false
+    // The start card over an empty map was closed.
+    state startClosed = false
     state guideTopic = "start"
     state addingTiles = false
     state ticker = -1
@@ -95,7 +99,12 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
     HSplit(size: pane) {
         LayersPane(ws: ws, current: current, featureTitle: featureTitle, feature: feature,
                    onAddFiles: { addFiles() }, onImportCsv: { importCsv() }, onAddPlaces: { online in addPlaces(online) },
-                   osm: osmActions(), rowActions: RowActions(select: { id in selectLayer(id) }, table: { id in openTable(id) }, edit: { id in startEdit(id) }))
+                   osm: osmActions(), rowActions: RowActions(select: { id in selectLayer(id) }, table: { id in openTable(id) }, edit: { id in startEdit(id) }),
+                   onCloseFeature: {
+                       featureTitle = ""
+                       feature = []
+                       ws.map.clearSelection()
+                   })
             .frame(minWidth: 220)
         VStack(spacing: 0) {
             UpdateBar(up: up, onInstall: { installUpdate() }, onRestart: { restartToUpdate() }, onCancel: { cancelUpdate() })
@@ -120,12 +129,42 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
                         .frame(width: 360)
                     }
                 Spacer()
-                Button(if tool == "measure" { "Stop Measuring" } else { "Measure" }) { toggleMeasure() }
-                Button("Add Layers…") { addFiles() }
-                Button("Import CSV…") { importCsv() }
-                Icon(.zoomOut).tooltip("Zoom to all layers").onTap { ws.zoomToAll() }
+                ToolButton(svg: iconLayers(), label: "Add Layers…", tip: "Add layers from files: GeoJSON, shapefiles, KML, GPX, GeoTIFF… (Cmd+Shift+A)") { addFiles() }
+                ToolButton(icon: .table, label: "Import CSV…", tip: "Points from a CSV of names and coordinates (Cmd+Shift+I)") { importCsv() }
+                ToolButton(svg: iconDraw(), label: "Draw", tip: "Draw points, lines or polygons", on: tool == "edit") { drawMenu = true }
+                    .popover(isPresented: drawMenu) {
+                        VStack(spacing: 2, alignment: .leading) {
+                            MenuRow(svg: iconPin(), title: "New Point Layer", note: "Click the map to add points") {
+                                drawMenu = false
+                                newShapeLayer(.point)
+                            }
+                            MenuRow(icon: .chartLine, title: "New Line Layer", note: "Click corner after corner, then Finish") {
+                                drawMenu = false
+                                newShapeLayer(.line)
+                            }
+                            MenuRow(svg: iconDraw(), title: "New Polygon Layer", note: "Areas, with their area and perimeter if you like") {
+                                drawMenu = false
+                                newShapeLayer(.polygon)
+                            }
+                            if let at = ws.indexOf(current) {
+                                if ws.map.layers[at].kind == .vector && ws.infos[at].role == "" {
+                                    Divider()
+                                    MenuRow(icon: .pencil, title: "Edit “{ws.map.layers[at].name}”", note: "Add, move or delete its features") {
+                                        drawMenu = false
+                                        startEdit(current)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(6)
+                        .frame(width: 290)
+                    }
+                ToolButton(svg: iconRuler(), label: "Measure", tip: "Measure distances and areas on the ellipsoid (Cmd+M)", on: tool == "measure") { toggleMeasure() }
+                Separator()
+                IconButton(svg: iconFit(), tip: "Zoom to all layers (Cmd+0)") { ws.zoomToAll() }
+                IconButton(icon: .info, tip: "Mapline Guide (Cmd+?)") { openGuide("start") }
             }
-            .padding(8)
+            .padding(horizontal: 8, vertical: 6)
             Divider()
             if tool == "measure" {
                 HStack(spacing: 10) {
@@ -186,6 +225,7 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
                 .background(.highlight)
                 Divider()
             }
+            ZStack {
             cartography.MapView(map: ws.map, northArrow: northArrow, legend: legend, selects: tool == "",
                                 onMouse: { lon, lat in
                 mouse = "{lat.formatted(decimals: 5)}°, {lon.formatted(decimals: 5)}°"
@@ -203,6 +243,15 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
             }
             .id("map")
             .frame(maxHeight: .infinity)
+            // How to begin, over an empty map.
+            if ws.idsTopFirst().isEmpty && tool == "" && !startClosed {
+                StartCard(actions: StartActions(addFiles: { addFiles() }, importCsv: { importCsv() },
+                                                draw: { drawMenu = true }, places: { addPlaces(false) },
+                                                open: { openProjectDialog() }, guide: { openGuide("start") },
+                                                close: { startClosed = true }))
+            }
+            }
+            .frame(maxHeight: .infinity)
             if tableId >= 0 && ws.indexOf(tableId) != nil {
                 Divider()
                 AttributeTable(ws: ws, id: tableId, order: tableOrder, sortColumn: tableSort, ascending: tableUp,
@@ -214,18 +263,29 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
         }
     }
     .statusBar {
-        Text(if ws.path == "" { "Untitled" } else { ws.path.fileName })
-            .tooltip("Changes are kept as you make them")
+        HStack(spacing: 5) {
+            Icon(.file).font(size: 11).color(.secondary)
+            Text(if ws.path == "" { "Untitled" } else { ws.path.fileName }).font(size: 12)
+        }
+        .tooltip(if ws.path == "" { "Not saved as a project; your changes are kept anyway" } else { "{ws.path}: changes are saved as you make them" })
         if riverNote != "" {
-            Text(riverNote)
+            Separator()
+            Text(riverNote).font(size: 12)
         }
         Spacer()
-        Text(mouse)
-        if showElevation && elevText != "" {
-            Text(elevText)
-                .tooltip("Terrain Tiles (Mapzen, on AWS): SRTM, GMTED, ETOPO1, NED and others; below the sea, its depth")
+        if mouse != "" {
+            StatusPart(svg: iconPin(), text: mouse, tip: "Latitude and longitude under the mouse (WGS 84)")
         }
-        Text("1:{cartography.groupedNumber(ws.map.scaleDenominator())}")
+        if showElevation && elevText != "" {
+            Separator()
+            StatusPart(svg: iconMountain(), text: elevText.replace("Elev. ", with: ""),
+                       tip: "Elevation under the mouse: Terrain Tiles (Mapzen, on AWS: SRTM, GMTED, ETOPO1, NED and others); below the sea, its depth")
+        }
+        if mouse != "" {
+            Separator()
+        }
+        Text("1:{cartography.groupedNumber(ws.map.scaleDenominator())}").font(size: 12)
+            .tooltip("The map's scale")
     }
     .menuBar {
         Menu("Mapline") {

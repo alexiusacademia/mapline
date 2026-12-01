@@ -231,7 +231,8 @@ public fn openProject(_ path: String) -> Result<(Workspace, [String])> {
 
 /// The files Mapline opens as layers.
 public fn layerFileTypes() -> [String] {
-    ["geojson", "json", "shp", "gpkg", "kml", "kmz", "gpx", "csv", "tsv", "wkt", "tif", "tiff", "asc", "hgt"]
+    // (PNG and JPEG pictures with a world file beside them: .pgw, .jgw, .wld.)
+    ["geojson", "json", "shp", "gpkg", "kml", "kmz", "gpx", "csv", "tsv", "wkt", "tif", "tiff", "asc", "hgt", "png", "jpg", "jpeg"]
 }
 
 // ----- the automatic session -----

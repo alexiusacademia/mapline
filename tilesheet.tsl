@@ -32,7 +32,7 @@ view TileSheet(ws: bind core.Workspace) {
             if kind == "xyz" {
                 GridRow {
                     Text("Address").gridColumnAlignment(.trailing)
-                    TextField("https://…/\{z}/\{x}/\{y}.png", text: url).frame(width: 380)
+                    TextField("https://…/\{z}/\{x}/\{y}.png", text: url).frame(width: 380).autofocus()
                 }
                 GridRow {
                     Text("Up to zoom")
