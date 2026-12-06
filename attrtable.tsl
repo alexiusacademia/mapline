@@ -1,4 +1,5 @@
-// Mapline: a layer's attribute table, under the map. Rows are the
+// Mapline: a layer's attribute table, under the map or (undocked) in a
+// window of its own. Rows are the
 // layer's features (those its filter shows), in its order or sorted by a
 // column's title; selected rows are selected on the map, a double-click
 // opens the feature's values in a sheet (text in fields of several lines);
@@ -14,7 +15,7 @@ import "core"
 
 view AttributeTable(ws: bind core.Workspace, id: Int, order: [Int], sortColumn: bind Int, ascending: bind Bool,
                     picked: bind [Int], addingOnMap: Bool, onAddOnMap: fn(), onAdded: fn(Int),
-                    onSort: fn(), onClose: fn()) {
+                    onSort: fn(), onClose: fn(), docked: Bool = true, onDock: fn()) {
     state addingRow = false
     state editingColumns = false
     // The feature (its row in the layer) being edited in a sheet.
@@ -56,7 +57,12 @@ view AttributeTable(ws: bind core.Workspace, id: Int, order: [Int], sortColumn: 
                 .disabled(picked.isEmpty)
             Button("Delete Selected") { deletePicked() }
                 .disabled(picked.isEmpty)
-            Icon(.close).tooltip("Close the table").onTap { onClose() }
+            if docked {
+                IconButton(svg: iconUndock(), tip: "Undock: the table in a window of its own") { onDock() }
+            } else {
+                IconButton(svg: iconDock(), tip: "Dock: the table back under the map") { onDock() }
+            }
+            IconButton(icon: .close, tip: "Close the table") { onClose() }
         }
         .padding(horizontal: 8, vertical: 4)
         Divider()

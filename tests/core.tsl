@@ -344,6 +344,23 @@ test "the session keeps the map, its project file and its view" {
     let _y = deleteFile(ws.path)
 }
 
+test "the session keeps how the panes were left" {
+    let ws = core.startWorkspace()
+    let file = "/tmp/mapline-test-panels.mapline"
+    let _old = deleteFile(file)
+    let none = core.sessionPanels(file)
+    expect(!none.tableUndocked && none.mapHeight == 430.0 && none.tableWindowWidth == 900.0)
+    let panels = core.PanelLayout(tableUndocked: true, mapHeight: 310.0, tableWindowWidth: 700.0, tableWindowHeight: 300.0)
+    expect(core.saveSession(ws, file, panels: panels) == nil)
+    let back = core.sessionPanels(file)
+    expect(back.tableUndocked && back.mapHeight == 310.0)
+    expect(back.tableWindowWidth == 700.0 && back.tableWindowHeight == 300.0)
+    // A session from before (no panes kept) starts them as they were.
+    expect(writeText(path: file, text: core.projectJson(ws).replace("\"panels\"", with: "\"other\"")) == nil)
+    expect(core.sessionPanels(file).mapHeight == 430.0)
+    let _x = deleteFile(file)
+}
+
 test "labels from a template: fields, the generated Id, and text" {
     let csv = (core.csvLayer(csvText, name: "Cities", nameField: "Name", lon: "Lon", lat: "Lat").value() ?? (cartography.Layer(), 0)).0
     expect(core.labelTextsFor(csv, template: core.idTemplate(), idStart: 1) == ["1", "2"])

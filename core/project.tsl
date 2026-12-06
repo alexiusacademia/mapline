@@ -42,6 +42,16 @@ public struct SavedLayer {
     maxZoom: Int = 19
 }
 
+/// How the window's panes were left: the feature table docked under the
+/// map (and the map's height above it) or in a window of its own (and
+/// that window's size). Kept with the session, so it comes back next run.
+public struct PanelLayout {
+    tableUndocked: Bool = false
+    mapHeight: Float = 430.0
+    tableWindowWidth: Float = 900.0
+    tableWindowHeight: Float = 420.0
+}
+
 public struct SavedProject {
     program: String = "Mapline"
     format: Int = 1
@@ -58,14 +68,17 @@ public struct SavedProject {
     scale: Float = 0.0
     /// Plot layouts (plot.tsl).
     plots: [PlotLayout] = []
+    /// The panes as they were left (in the session; a project's own file
+    /// keeps the last one written too, but opening it doesn't read it).
+    panels: PanelLayout = PanelLayout()
 }
 
 /// The project's text.
-public fn projectJson(_ ws: Workspace) -> String {
+public fn projectJson(_ ws: Workspace, panels: PanelLayout = PanelLayout()) -> String {
     let source = customBasemaps().first(where: { b in b.name == ws.basemap }) ?? cartography.TileSource()
     var p = SavedProject(projectPath: ws.path, basemap: ws.basemap, basemapSource: source, groups: ws.groups,
                          centerX: ws.map.vp.centerX, centerY: ws.map.vp.centerY, scale: ws.map.vp.scale,
-                         plots: ws.plots)
+                         plots: ws.plots, panels: panels)
     for (i, info) in ws.infos.enumerated() {
         if info.basemap {
             continue
@@ -283,9 +296,10 @@ public fn sessionFile() -> String {
     joinPath(dataFolder(), "session.mapline")
 }
 
-/// Keeps the map in `file` (and in its project file, if it has one).
-public fn saveSession(_ ws: Workspace, _ file: String) -> Error? {
-    let text = projectJson(ws)
+/// Keeps the map in `file` (and in its project file, if it has one), with
+/// how the panes were left.
+public fn saveSession(_ ws: Workspace, _ file: String, panels: PanelLayout = PanelLayout()) -> Error? {
+    let text = projectJson(ws, panels: panels)
     if let e = writeText(path: file, text: text) {
         return e
     }
@@ -305,4 +319,16 @@ public fn restoreSession(_ file: String) -> Workspace {
         }
     }
     startWorkspace()
+}
+
+/// How the panes were left when the app last ran (as they start, if the
+/// session hasn't kept them).
+public fn sessionPanels(_ file: String) -> PanelLayout {
+    if let text = readText(file).value() {
+        let r: Result<SavedProject> = decodeJson(text)
+        if let p = r.value() {
+            return p.panels
+        }
+    }
+    PanelLayout()
 }

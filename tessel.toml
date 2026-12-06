@@ -3,7 +3,7 @@ tessel = "0.25.0"
 [app]
 name = "Mapline"
 id = "dev.syncster.mapline"
-version = "0.9.0"
+version = "0.10.0"
 description = "Maps from your files and your own points, lines and polygons: basemaps, styles, labels, attributes and measuring"
 author = "Alexius Academia"
 copyright = "© 2026 Alexius Academia"

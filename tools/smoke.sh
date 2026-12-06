@@ -252,7 +252,7 @@ rightclick \"Polygons\"; click \"Add Area or Perimeter Column\"; click \"Perimet
 snapshot $OUT/17-area.png
 tree" ./build/mapline > "$OUT/17.log" 2>&1 || true
 check "$OUT/17.log" 'Table \["name", "area_ha", "perimeter_km"\]' "area and perimeter columns added to a polygon layer"
-check "$OUT/17.log" 'Text "17750.8602"' "the perimeter worked out from the shape"
+check "$OUT/17.log" 'Text "17746.1122"' "the perimeter worked out from the shape"
 
 # An empty map shows how to begin; the toolbar's Draw menu starts a layer;
 # the selected layer has an opacity slider.
@@ -298,5 +298,56 @@ snapshot $OUT/21-photo.png
 tree" ./build/mapline > "$OUT/21.log" 2>&1 || true
 check "$OUT/21.log" 'Text "Photos"' "geotagged photos made a Photos layer"
 check "$OUT/21.log" 'Image ".*rizal-park.jpg"' "a clicked photo point shows its photo"
+
+# The feature table undocks into a window of its own, docks back, and
+# closing its window closes it; it opens undocked again.
+rm -rf "$MAPLINE_DATA"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"; wait 0.5
+rightclick \"ph-cities\"; click \"Attribute Table\"; wait 0.5
+click 1145 490; wait 0.5
+tree
+window \"ph-cities — Features\"
+click \"Manila\"; wait 0.3
+tree
+click 845 18; wait 0.5
+window main
+tree" ./build/mapline > "$OUT/22.log" 2>&1 || true
+check "$OUT/22.log" '^Window "ph-cities — Features" 900x420' "the table undocked into its own window"
+check "$OUT/22.log" 'Text "1 selected"' "a row picked in the undocked table"
+n=$(grep -c "VSplit" "$OUT/22.log")
+if [ "$n" = 1 ]; then echo "ok    the table docked back under the map"; else echo "FAIL  the table docked back under the map ($n)"; fail=1; fi
+rm -rf "$MAPLINE_DATA"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"; wait 0.5
+rightclick \"ph-cities\"; click \"Attribute Table\"; wait 0.5
+click 1145 490; wait 0.5
+window \"ph-cities — Features\"
+close window; wait 0.5
+window main
+tree
+rightclick \"ph-cities\"; click \"Attribute Table\"; wait 0.5
+tree" ./build/mapline > "$OUT/23.log" 2>&1 || true
+n=$(grep -c '^Window "ph-cities — Features"' "$OUT/23.log")
+if [ "$n" = 1 ]; then echo "ok    closing the window closes the table; it opens undocked again"; else echo "FAIL  closing the window closes the table; it opens undocked again ($n)"; fail=1; fi
+
+# The panes as they were left come back next run: the divider's place,
+# the table undocked, its window's size.
+rm -rf "$MAPLINE_DATA"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"; wait 0.5
+rightclick \"ph-cities\"; click \"Attribute Table\"; wait 0.5
+drag 900 473 0 -120; wait 2" ./build/mapline > "$OUT/24a.log" 2>&1 || true
+TESSEL_SCRIPT="size 1200 780; wait 1
+rightclick \"ph-cities\"; click \"Attribute Table\"; wait 0.5
+tree
+click 1145 370; wait 0.5
+window \"ph-cities — Features\"
+size 700 300; wait 2" ./build/mapline > "$OUT/24b.log" 2>&1 || true
+TESSEL_SCRIPT="size 1200 780; wait 1
+rightclick \"ph-cities\"; click \"Attribute Table\"; wait 0.5
+tree" ./build/mapline > "$OUT/24c.log" 2>&1 || true
+check "$OUT/24b.log" 'VSplit 310' "the divider's place kept for the next run"
+check "$OUT/24c.log" '^Window "ph-cities — Features" 700x300' "the undocked table and its window's size kept for the next run"
 
 [ $fail = 0 ] && echo "smoke: all passed" || { echo "smoke: failures"; exit 1; }

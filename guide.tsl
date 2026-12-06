@@ -128,7 +128,7 @@ fn guideTopics() -> [GuideTopic] {
         GuideTopic(id: "table", group: "Guide", title: "The attribute table", lines: [
             "# The attribute table",
             "",
-            "Double click a layer (or choose **Attribute Table** in its right-click menu) to open its features under the map.",
+            "Double click a layer (or choose **Attribute Table** in its right-click menu) to open its features under the map. Drag the line between the map and the table to make the table taller or shorter, or click the undock button at the right of its header to move it into a window of its own (the dock button there brings it back). Closing that window closes the table; the next table opens in a window too, until you dock it. Mapline remembers all this for next time: where the line was, whether the table was undocked, and the size of its window.",
             "",
             "![The attribute table of the cities under the map](table.jpg)",
             "",
@@ -284,7 +284,7 @@ fn guideTopics() -> [GuideTopic] {
             "",
             "Mapline keeps itself up to date. It looks for a newer version as it starts (at most once an hour) and every six hours while it's open. A newer version downloads quietly in the background, is checked (its checksum, and that it's signed by Mapline's developer), and is put in when you quit Mapline: the next time you open it, it's the new version.",
             "",
-            "In the **Mapline** menu:",
+            "In the **Help** menu:",
             "",
             "- **Check for Updates…** looks now, and tells you what it found.",
             "- **Check for Updates Automatically** turns the looking off and on.",

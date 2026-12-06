@@ -15,7 +15,12 @@ import "core"
 app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline", "smap"]) {
     // The map as it was when the app last ran: every change is kept.
     state ws = core.restoreSession(core.sessionFile())
+    // How the panes were left last run: the feature table docked or not,
+    // the map's height above it, the table window's size.
+    state panels = core.sessionPanels(core.sessionFile())
     state pane = 290.0
+    // The map's height above the feature table (the divider is dragged).
+    state mapHeight = panels.mapHeight
     state mouse = ""
     state featureTitle = ""
     state feature: [FieldValue] = []
@@ -55,6 +60,9 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
     // The attribute table under the map (-1: closed): its rows in the order
     // shown, the column it's sorted by, the rows picked.
     state tableId = -1
+    // The table in a window of its own (and that window open).
+    state tableUndocked = panels.tableUndocked
+    state tableWindow = false
     state tableOrder: [Int] = []
     state tableSort = -1
     state tableUp = true
@@ -229,40 +237,16 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
                 .background(.highlight)
                 Divider()
             }
-            ZStack {
-            cartography.MapView(map: ws.map, northArrow: northArrow, legend: legend, selects: tool == "",
-                                onMouse: { lon, lat in
-                mouse = "{lat.formatted(decimals: 5)}°, {lon.formatted(decimals: 5)}°"
-                mouseLon = lon
-                mouseLat = lat
-                updateElevation(download: false)
-            }, onClickAt: { lon, lat, hit in clickAt(lon, lat, hit) },
-                                sketch: if tool == "measure" { measurePts } else if tool == "edit" { drawPts } else { emptyPts() },
-                                sketchClosed: if tool == "measure" { measureArea } else { editKind() == .polygon },
-                                canDrag: { hit in canDragPoint(hit) },
-                                onDrag: { hit, fromLon, fromLat, lon, lat, done in dragPoints(hit, lon - fromLon, lat - fromLat, done) }) { hit in
-                if tool == "" {
-                    identify(hit)
+            if tableId >= 0 && ws.indexOf(tableId) != nil && !tableUndocked {
+                // The divider between the map and the table can be dragged.
+                VSplit(size: mapHeight) {
+                    mapArea()
+                        .frame(minHeight: 160)
+                    featureTable()
+                        .frame(minHeight: 90)
                 }
-            }
-            .id("map")
-            .frame(maxHeight: .infinity)
-            // How to begin, over an empty map.
-            if ws.idsTopFirst().isEmpty && tool == "" && !startClosed {
-                StartCard(actions: StartActions(addFiles: { addFiles() }, importCsv: { importCsv() },
-                                                draw: { drawMenu = true }, places: { addPlaces(false) },
-                                                open: { openProjectDialog() }, guide: { openGuide("start") },
-                                                close: { startClosed = true }))
-            }
-            }
-            .frame(maxHeight: .infinity)
-            if tableId >= 0 && ws.indexOf(tableId) != nil {
-                Divider()
-                AttributeTable(ws: ws, id: tableId, order: tableOrder, sortColumn: tableSort, ascending: tableUp,
-                               picked: tablePicked, addingOnMap: tool == "edit" && editId == tableId && editMode == "add",
-                               onAddOnMap: { toggleAddOnMap() }, onAdded: { row in pickRow(row) },
-                               onSort: { sortTable() }, onClose: { closeTable() })
-                    .frame(height: 230)
+            } else {
+                mapArea()
             }
         }
     }
@@ -294,19 +278,6 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
     .menuBar {
         Menu("Mapline") {
             MenuItem("About Mapline") { showAbout = true }
-            MenuItem("Check for Updates…") { checkForUpdates(manual: true) }
-            MenuDivider()
-            MenuItem("Check for Updates Automatically", checked: up.settings.autoCheck) {
-                up.settings.autoCheck = !up.settings.autoCheck
-                core.saveUpdateSettings(up)
-                askBeforeInstalling()
-            }
-            MenuItem("Install Updates Automatically", checked: up.settings.autoCheck && up.settings.autoInstall) {
-                up.settings.autoInstall = !up.settings.autoInstall
-                core.saveUpdateSettings(up)
-                askBeforeInstalling()
-            }
-            .disabled(!up.settings.autoCheck)
         }
         Menu("File") {
             MenuItem("New Map", shortcut: "cmd+n") { newMap() }
@@ -388,6 +359,19 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
             MenuItem("Drawing and Editing") { openGuide("drawing") }
             MenuItem("Keyboard Shortcuts") { openGuide("shortcuts") }
             MenuDivider()
+            MenuItem("Check for Updates…") { checkForUpdates(manual: true) }
+            MenuItem("Check for Updates Automatically", checked: up.settings.autoCheck) {
+                up.settings.autoCheck = !up.settings.autoCheck
+                core.saveUpdateSettings(up)
+                askBeforeInstalling()
+            }
+            MenuItem("Install Updates Automatically", checked: up.settings.autoCheck && up.settings.autoInstall) {
+                up.settings.autoInstall = !up.settings.autoInstall
+                core.saveUpdateSettings(up)
+                askBeforeInstalling()
+            }
+            .disabled(!up.settings.autoCheck)
+            MenuDivider()
             MenuItem("Mapline Website") {
                 let _ok = openURL("https://mapline.syncster.dev")
             }
@@ -435,6 +419,18 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
         // An update downloaded quietly goes in once Mapline is gone.
         core.installAtQuit(quitInstall)
         closeWindow()
+    }
+
+    // The undocked table. (Closing the window closes the table, which stays
+    // undocked.)
+    Window(if let i = ws.indexOf(tableId) { "{ws.map.layers[i].name} — Features" } else { "Features" }, isOpen: tableWindow, width: panels.tableWindowWidth, height: panels.tableWindowHeight) {
+        if tableId >= 0 && ws.indexOf(tableId) != nil && tableUndocked {
+            featureTable()
+                .onResize { w, h in
+                    panels.tableWindowWidth = w
+                    panels.tableWindowHeight = h
+                }
+        }
     }
 
     Window("Plot Layouts", isOpen: showPlots, width: 1240, height: 800) {
@@ -816,8 +812,14 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
             ws.updateLabelTexts()
             ws.updateHidden()
         }
+        // The table's window closed: so is the table.
+        if tableUndocked && !tableWindow && tableId >= 0 {
+            closeTable()
+        }
         syncTable()
-        let key = "{ws.map.vp.centerX},{ws.map.vp.centerY},{ws.map.vp.scale},{ws.map.version}"
+        // (The panes too: a moved divider, an undocked table, a resized
+        // table window is kept.)
+        let key = "{ws.map.vp.centerX},{ws.map.vp.centerY},{ws.map.vp.scale},{ws.map.version},{mapHeight},{tableUndocked},{panels.tableWindowWidth},{panels.tableWindowHeight}"
         if key != lastKey {
             lastKey = key
             stable = 0
@@ -834,6 +836,59 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
         }
     }
 
+    // The map, and the start card over it while it's empty.
+    fn mapArea() -> View {
+        ZStack {
+            cartography.MapView(map: ws.map, northArrow: northArrow, legend: legend, selects: tool == "",
+                                onMouse: { lon, lat in
+                mouse = "{lat.formatted(decimals: 5)}°, {lon.formatted(decimals: 5)}°"
+                mouseLon = lon
+                mouseLat = lat
+                updateElevation(download: false)
+            }, onClickAt: { lon, lat, hit in clickAt(lon, lat, hit) },
+                                sketch: if tool == "measure" { measurePts } else if tool == "edit" { drawPts } else { emptyPts() },
+                                sketchClosed: if tool == "measure" { measureArea } else { editKind() == .polygon },
+                                canDrag: { hit in canDragPoint(hit) },
+                                onDrag: { hit, fromLon, fromLat, lon, lat, done in dragPoints(hit, lon - fromLon, lat - fromLat, done) }) { hit in
+                if tool == "" {
+                    identify(hit)
+                }
+            }
+            .id("map")
+            .frame(maxHeight: .infinity)
+            // How to begin, over an empty map.
+            if ws.idsTopFirst().isEmpty && tool == "" && !startClosed {
+                StartCard(actions: StartActions(addFiles: { addFiles() }, importCsv: { importCsv() },
+                                                draw: { drawMenu = true }, places: { addPlaces(false) },
+                                                open: { openProjectDialog() }, guide: { openGuide("start") },
+                                                close: { startClosed = true }))
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    // The selected layer's features, under the map.
+    fn featureTable() -> View {
+        AttributeTable(ws: ws, id: tableId, order: tableOrder, sortColumn: tableSort, ascending: tableUp,
+                       picked: tablePicked, addingOnMap: tool == "edit" && editId == tableId && editMode == "add",
+                       onAddOnMap: { toggleAddOnMap() }, onAdded: { row in pickRow(row) },
+                       onSort: { sortTable() }, onClose: { closeTable() },
+                       docked: !tableUndocked, onDock: { toggleDocked() })
+    }
+
+    // How the panes are now, to keep with the session.
+    fn currentPanels() -> core.PanelLayout {
+        core.PanelLayout(tableUndocked: tableUndocked, mapHeight: mapHeight,
+                         tableWindowWidth: panels.tableWindowWidth, tableWindowHeight: panels.tableWindowHeight)
+    }
+
+    // Moves the table between under the map and a window of its own; the
+    // next table opens where this one was.
+    fn toggleDocked() {
+        tableUndocked = !tableUndocked
+        tableWindow = tableUndocked
+    }
+
     // Keeps the map for the next run (and in its project file, if any); a
     // change since the last keep becomes a step to undo.
     fn keep() {
@@ -846,7 +901,7 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
         }
         base = ws
         pending = false
-        if let e = core.saveSession(ws, core.sessionFile()) {
+        if let e = core.saveSession(ws, core.sessionFile(), panels: currentPanels()) {
             riverNote = "Couldn't keep the changes: {e.message}"
         } else {
             ws.dirty = false
@@ -894,6 +949,7 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
         tableUp = true
         tablePicked = []
         tableKey = ""
+        tableWindow = tableUndocked
         syncTable()
     }
 
@@ -929,6 +985,7 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
     fn closeTable() {
         tableId = -1
         tablePicked = []
+        tableWindow = false
     }
 
     // The table's column `tableSort` as a column of the layer (-1: the Id
@@ -1266,7 +1323,7 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
         }
         featureTitle = ""
         feature = []
-        let _e = core.saveSession(ws, core.sessionFile())
+        let _e = core.saveSession(ws, core.sessionFile(), panels: currentPanels())
     }
 
     // Starts the undo history again (a new or opened map).

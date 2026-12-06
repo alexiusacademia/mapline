@@ -1,5 +1,5 @@
 // Mapline: the bar above the map that tells about an update. It shows
-// only when the user asked (Mapline > Check for Updates…) or asked to be
+// only when the user asked (Help > Check for Updates…) or asked to be
 // asked (Install Updates Automatically off); an update put in without
 // asking shows nothing unless asked about meanwhile. See core/update.tsl.
 //

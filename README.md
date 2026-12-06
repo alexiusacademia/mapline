@@ -128,7 +128,7 @@ every push to main).
 - **Updates:** Mapline looks for a newer version as it starts (at most
   once an hour) and every six hours while open, downloads it quietly,
   checks its SHA-256 and that it's signed by the same developer, and puts
-  it in when you quit. Mapline > Check for Updates… asks now; two menu
+  it in when you quit. Help > Check for Updates… asks now; two menu
   items turn the looking and the quiet installing off (then a bar offers
   the update). Settings in `updates.json` beside the session;
   `MAPLINE_UPDATE_FEED` points at another feed (a `file://` one works).

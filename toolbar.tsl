@@ -42,6 +42,16 @@ fn iconFit() -> String {
     svgIcon("<path d='M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'/><circle cx='12' cy='12' r='3'/>")
 }
 
+/// A window with an arrow out of it: the table in a window of its own.
+fn iconUndock() -> String {
+    svgIcon("<rect x='3' y='6' width='14' height='14' rx='2'/><path d='M13 3h8v8M21 3l-9 9'/>")
+}
+
+/// A window with a panel along its bottom: the table back under the map.
+fn iconDock() -> String {
+    svgIcon("<rect x='3' y='4' width='18' height='16' rx='2'/><path d='M3 14h18M7 17h10'/>")
+}
+
 /// A toolbar button: an icon (SVG, or one of Tessel's) and a label; `on`
 /// shows it pressed (its tool is in use).
 view ToolButton(svg: String = "", icon: IconName = .plus, label: String, tip: String = "", on: Bool = false, action: fn()) {

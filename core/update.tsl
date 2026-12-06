@@ -14,7 +14,7 @@
 // starts (unless it looked in the last hour) and every six hours while
 // it stays open, downloads a newer version in the
 // background, checks it, and puts it in when the user quits. Nothing is
-// shown unless the user asks (Mapline > Check for Updates…), or has turned
+// shown unless the user asks (Help > Check for Updates…), or has turned
 // "Install Updates Automatically" off, when a bar under the toolbar
 // offers the update instead. An update that doesn't download or doesn't
 // match its checksum is dropped quietly, and looked for again at the
