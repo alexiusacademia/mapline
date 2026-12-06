@@ -1,0 +1,325 @@
+// Mapline core: pictures a KML or KMZ lays over the map (GroundOverlay),
+// as Google Earth makes them: an image and the box it covers (north,
+// south, east, west, turned by `rotation` degrees). Each picture is kept
+// in the data folder's `overlays` folder with a world file and a .prj
+// beside it, so it opens as a picture layer like any other, also when a
+// project is opened again. A KMZ's pictures come out of the zip; a KML's
+// sit beside it. Pictures on the web aren't fetched.
+//
+// Author: Alexius Academia
+// Date: 2026-12-01
+import cartography
+
+/// A picture a KML lays over the map.
+public struct GroundOverlay {
+    name: String = ""
+    /// Where the picture is: a path in the KMZ, beside the KML, or a web address.
+    href: String = ""
+    north: Float = 0.0
+    south: Float = 0.0
+    east: Float = 0.0
+    west: Float = 0.0
+    /// Degrees, turned anticlockwise about the middle.
+    rotation: Float = 0.0
+}
+
+// Where `needle` is in `text` at or after `from` (-1: not there).
+fn findFrom(_ text: String, _ needle: String, _ from: Int) -> Int {
+    if from >= text.count {
+        return -1
+    }
+    if let i = text.substring(from: from, to: text.count).find(needle) {
+        return from + i
+    }
+    -1
+}
+
+// The text between <tag> (or <tag …>, or <kml:tag>) and its closing tag,
+// the first at or after `from`, and where it ended (-1: none).
+fn xmlElement(_ text: String, _ tag: String, from: Int) -> (String, Int) {
+    var at = from
+    while true {
+        let plain = findFrom(text, "<" + tag, at)
+        let prefixed = findFrom(text, "<kml:" + tag, at)
+        var open = plain
+        var nameEnd = plain + 1 + tag.count
+        var closing = "</" + tag + ">"
+        if prefixed >= 0 && (plain < 0 || prefixed < plain) {
+            open = prefixed
+            nameEnd = prefixed + 5 + tag.count
+            closing = "</kml:" + tag + ">"
+        }
+        if open < 0 || nameEnd >= text.count {
+            return ("", -1)
+        }
+        // <Iconic> isn't <Icon>.
+        let next = text.substring(from: nameEnd, to: nameEnd + 1)
+        if next != ">" && next != " " && next != "\n" && next != "\t" && next != "\r" && next != "/" {
+            at = nameEnd
+            continue
+        }
+        let gt = findFrom(text, ">", nameEnd)
+        if gt < 0 {
+            return ("", -1)
+        }
+        if text.substring(from: gt - 1, to: gt) == "/" {
+            return ("", gt + 1)
+        }
+        let close = findFrom(text, closing, gt)
+        if close < 0 {
+            return ("", -1)
+        }
+        return (text.substring(from: gt + 1, to: close), close + closing.count)
+    }
+    ("", -1)
+}
+
+fn xmlValue(_ text: String, _ tag: String) -> String {
+    let (v, _end) = xmlElement(text, tag, from: 0)
+    var s = v.trim()
+    if s.hasPrefix("<![CDATA[") && s.hasSuffix("]]>") {
+        s = s.substring(from: 9, to: s.count - 3)
+    }
+    s.replace("&amp;", with: "&")
+}
+
+fn xmlNumber(_ text: String, _ tag: String) -> Float {
+    parseFloat(xmlValue(text, tag)).value() ?? (0.0 / 0.0)
+}
+
+/// The GroundOverlays of a KML document (those with a picture and a box).
+public fn groundOverlays(_ kml: String) -> [GroundOverlay] {
+    var out: [GroundOverlay] = []
+    var at = 0
+    while true {
+        let (body, end) = xmlElement(kml, "GroundOverlay", from: at)
+        if end < 0 {
+            break
+        }
+        at = end
+        let (icon, _e) = xmlElement(body, "Icon", from: 0)
+        let (box, _b) = xmlElement(body, "LatLonBox", from: 0)
+        let o = GroundOverlay(name: xmlValue(body, "name"), href: xmlValue(icon, "href"),
+                              north: xmlNumber(box, "north"), south: xmlNumber(box, "south"),
+                              east: xmlNumber(box, "east"), west: xmlNumber(box, "west"),
+                              rotation: if xmlValue(box, "rotation") == "" { 0.0 } else { xmlNumber(box, "rotation") })
+        if o.href != "" && o.north == o.north && o.south == o.south && o.east == o.east && o.west == o.west && o.north != o.south && o.east != o.west {
+            out.append(o)
+        }
+    }
+    out
+}
+
+/// The six lines of a world file for a picture `w` × `h` pixels laid over
+/// a ground overlay's box, turned about its middle: pixel (col, row) is at
+/// x = A·col + B·row + C, y = D·col + E·row + F, at the pixel's middle.
+public fn overlayWorldFile(_ o: GroundOverlay, width: Int, height: Int) -> String {
+    var east = o.east
+    if east < o.west {
+        // Across the 180th meridian.
+        east += 360.0
+    }
+    let sx = (east - o.west) / Float(width)
+    let sy = (o.north - o.south) / Float(height)
+    let cx = (o.west + east) / 2.0
+    let cy = (o.north + o.south) / 2.0
+    let t = o.rotation * pi / 180.0
+    let c = cos(t)
+    let s = sin(t)
+    // Unturned: x = west + sx (col + 0.5), y = north − sy (row + 0.5);
+    // turned anticlockwise by t about (cx, cy).
+    let a = sx * c
+    let d = sx * s
+    let b = sy * s
+    let e = -sy * c
+    // The top left pixel's middle, unturned, then turned.
+    let ux = o.west + sx * 0.5 - cx
+    let uy = o.north - sy * 0.5 - cy
+    let x0 = cx + ux * c - uy * s
+    let y0 = cy + ux * s + uy * c
+    ["{a}", "{d}", "{b}", "{e}", "{x0}", "{y0}"].joined(separator: "\n") + "\n"
+}
+
+/// A ground overlay's picture turned as it says, upright in the box round
+/// it (each new pixel takes the old one under it; outside it, see-through):
+/// its size, pixels, and the unturned overlay for that box.
+public fn turnedPicture(_ o: GroundOverlay, _ w: Int, _ h: Int, _ px: [Int]) -> (Int, Int, [Int], GroundOverlay) {
+    var east = o.east
+    if east < o.west {
+        east += 360.0
+    }
+    let sx = (east - o.west) / Float(w)
+    let sy = (o.north - o.south) / Float(h)
+    let t = o.rotation * pi / 180.0
+    let c = cos(t)
+    let s = sin(t)
+    // The turned picture's corners, in pixels about its middle (y up).
+    let hw = Float(w) * sx / 2.0
+    let hh = Float(h) * sy / 2.0
+    var minX = 0.0
+    var maxX = 0.0
+    var minY = 0.0
+    var maxY = 0.0
+    for (x, y) in [(-hw, -hh), (hw, -hh), (-hw, hh), (hw, hh)] {
+        let rx = x * c - y * s
+        let ry = x * s + y * c
+        minX = min(minX, rx)
+        maxX = max(maxX, rx)
+        minY = min(minY, ry)
+        maxY = max(maxY, ry)
+    }
+    // (Less a hair: 2.0000000001 pixels is 2.)
+    let tw = max(Int(ceil((maxX - minX) / sx - 0.000001)), 1)
+    let th = max(Int(ceil((maxY - minY) / sy - 0.000001)), 1)
+    var out: [Int] = []
+    for row in 0..th {
+        for col in 0..tw {
+            // This pixel's middle, in degrees about the middle (y up)…
+            let x = minX + (Float(col) + 0.5) * sx
+            let y = maxY - (Float(row) + 0.5) * sy
+            // …turned back onto the picture.
+            let ux = x * c + y * s
+            let uy = -x * s + y * c
+            let ocol = Int(floor((ux + hw) / sx))
+            let orow = Int(floor((hh - uy) / sy))
+            out.append(if ocol >= 0 && ocol < w && orow >= 0 && orow < h { px[orow * w + ocol] } else { 0 })
+        }
+    }
+    let cx = (o.west + east) / 2.0
+    let cy = (o.north + o.south) / 2.0
+    let box = GroundOverlay(name: o.name, href: o.href, north: cy + maxY, south: cy + minY, east: cx + maxX, west: cx + minX, rotation: 0.0)
+    (tw, th, out, box)
+}
+
+/// WGS 84 longitude and latitude, as a .prj says it.
+fn wgs84Prj() -> String {
+    "GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]]"
+}
+
+/// Keeps a ground overlay's picture (`bytes`, a PNG or JPEG named like
+/// `href`) in the data folder with its world file and .prj; gives the
+/// picture's path ("" if it can't be read as a picture).
+public fn keepOverlayPicture(_ o: GroundOverlay, _ bytes: Data, source: String, index: Int) -> String {
+    let folder = joinPath(dataFolder(), "overlays")
+    let _made = createFolder(path: folder)
+    let ext = o.href.split("?")[0].fileExtension.lowercase()
+    let kind = if ext == "jpg" || ext == "jpeg" { "jpg" } else { "png" }
+    let base = "{source.fileName.replace(".", with: "_")}-{index}"
+    let file = joinPath(folder, "{base}.{kind}")
+    if !writeData(path: file, data: bytes) {
+        return ""
+    }
+    if let picture = readImage(file) {
+        var (w, h, px) = picture
+        var shown = o
+        var out = file
+        var worldExt = if kind == "jpg" { "jgw" } else { "pgw" }
+        if o.rotation != 0.0 {
+            // Turned: drawn upright here (pictures with turned world files
+            // don't open), into the box round it, see-through outside.
+            let (tw, th, tp, box) = turnedPicture(o, w, h, px)
+            out = joinPath(folder, "{base}-upright.png")
+            if !writeImage(path: out, width: tw, height: th, pixels: tp) {
+                return ""
+            }
+            let _gone = deleteFile(file)
+            w = tw
+            h = th
+            px = tp
+            shown = box
+            worldExt = "pgw"
+        }
+        let stem = out.substring(from: 0, to: out.count - out.fileExtension.count - 1)
+        if writeText(path: stem + "." + worldExt, text: overlayWorldFile(shown, width: w, height: h)) == nil && writeText(path: stem + ".prj", text: wgs84Prj()) == nil {
+            return out
+        }
+    }
+    let _gone = deleteFile(file)
+    ""
+}
+
+/// The pictures a KML or KMZ file lays over the map, kept as picture
+/// files (see `keepOverlayPicture`), with their names; and how many
+/// couldn't be had (on the web, missing).
+public fn overlayPictures(_ path: String) -> ([(String, String)], Int) {
+    var out: [(String, String)] = []
+    var missed = 0
+    let ext = path.fileExtension.lowercase()
+    var kml = ""
+    var zip = Data()
+    if ext == "kmz" {
+        if let d = readData(path) {
+            zip = d
+            if let doc = cartography.kmzDocument(d) {
+                kml = doc.text ?? ""
+            }
+        }
+    } else {
+        kml = readText(path).value() ?? ""
+    }
+    for (k, o) in groundOverlays(kml).enumerated() {
+        if o.href.hasPrefix("http://") || o.href.hasPrefix("https://") {
+            missed += 1
+            continue
+        }
+        var bytes: Data? = nil
+        if ext == "kmz" {
+            bytes = zipFile(zip, o.href)
+        } else {
+            bytes = readData(joinPath(path.folder, o.href))
+        }
+        if let b = bytes {
+            let file = keepOverlayPicture(o, b, source: path, index: k)
+            if file != "" {
+                out.append((file, if o.name == "" { o.href.fileName } else { o.name }))
+                continue
+            }
+        }
+        missed += 1
+    }
+    (out, missed)
+}
+
+// ----- zip files -----
+
+/// A file in a zip (by its name, ignoring case and a leading "./"), or nil.
+public fn zipFile(_ d: Data, _ name: String) -> Data? {
+    let want = name.replace("\\", with: "/").lowercase()
+    let wanted = if want.hasPrefix("./") { want.substring(from: 2, to: want.count) } else { want }
+    // The end of the central directory: 22 bytes, then up to 64 KB of comment.
+    var end = d.count - 22
+    let lowest = max(0, d.count - 22 - 65535)
+    while end >= lowest && d.uint32(at: end) != 0x06054b50 {
+        end -= 1
+    }
+    if end < lowest {
+        return nil
+    }
+    let count = d.uint16(at: end + 10)
+    var at = d.uint32(at: end + 16)
+    for _i in 0..count {
+        if at + 46 > d.count || d.uint32(at: at) != 0x02014b50 {
+            return nil
+        }
+        let method = d.uint16(at: at + 10)
+        let size = d.uint32(at: at + 20)
+        let nameLen = d.uint16(at: at + 28)
+        let extraLen = d.uint16(at: at + 30)
+        let commentLen = d.uint16(at: at + 32)
+        let local = d.uint32(at: at + 42)
+        let entry = (d.slice(from: at + 46, to: at + 46 + nameLen).text ?? "").lowercase()
+        if entry == wanted {
+            if local + 30 > d.count || d.uint32(at: local) != 0x04034b50 {
+                return nil
+            }
+            let start = local + 30 + d.uint16(at: local + 26) + d.uint16(at: local + 28)
+            if start + size > d.count {
+                return nil
+            }
+            let bytes = d.slice(from: start, to: start + size)
+            return if method == 0 { bytes } else if method == 8 { bytes.decompressed("deflate") } else { nil }
+        }
+        at += 46 + nameLen + extraLen + commentLen
+    }
+    nil
+}

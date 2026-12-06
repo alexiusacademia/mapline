@@ -103,6 +103,8 @@ public struct Workspace {
     path: String = ""
     /// Changed since it was opened or saved.
     dirty: Bool = false
+    /// Plot layouts: the map on paper (plot.tsl).
+    plots: [PlotLayout] = []
 
     // ----- finding -----
 
@@ -956,6 +958,44 @@ public struct Workspace {
             map.layers[i].modified = true
             changed(i)
         }
+    }
+
+    /// Adds geotagged photos (photos.tsl) to the map's Photos layer (made
+    /// on top the first time); gives its id, how many were added, and the
+    /// files that have no place in them.
+    fn addPhotos(_ files: [String]) -> (Int, Int, [String]) {
+        let (fresh, missing) = photoLayer(files, name: "Photos")
+        if fresh.geoms.isEmpty {
+            return (-1, 0, missing)
+        }
+        if let id = roleId(photosRole()) {
+            if let i = indexOf(id) {
+                var added = 0
+                let known = map.layers[i].columns[1].texts
+                for r in 0..fresh.geoms.count {
+                    if known.contains(fresh.columns[1].texts[r]) {
+                        continue
+                    }
+                    var values: [cartography.Value] = []
+                    for c in fresh.columns {
+                        values.append(c.value(r))
+                    }
+                    map.layers[i].addFeature(fresh.geoms[r], values: values)
+                    added += 1
+                }
+                map.layers[i].modified = true
+                syncCoordinates(i)
+                changed(i)
+                return (id, added, missing)
+            }
+        }
+        var l = fresh
+        l.modified = true
+        let id = addLayer(l)
+        if let i = indexOf(id) {
+            infos[i].role = photosRole()
+        }
+        (id, fresh.geoms.count, missing)
     }
 
     /// A layer's opacity (0.05 to 1), from the slider under its row.

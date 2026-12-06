@@ -151,6 +151,16 @@ view LayersPane(ws: bind core.Workspace, current: Int, featureTitle: String, fea
                     Spacer()
                     IconButton(icon: .close, tip: "Close") { onCloseFeature() }
                 }
+                // A geotagged photo's picture (its `photo` value is the file).
+                if let shot = feature.first(where: { f in f.name == "photo" && core.isPhotoPath(f.value) }) {
+                    Image(shot.value)
+                        .frame(height: 170, maxWidth: .infinity)
+                        .background(.lightGray, radius: 6)
+                        .tooltip("Open the photo")
+                        .onTap {
+                            let _ok = openURL("file://" + shot.value.replace(" ", with: "%20"))
+                        }
+                }
                 Scroll {
                     VStack(spacing: 0, alignment: .leading) {
                         for (k, f) in feature.enumerated() {

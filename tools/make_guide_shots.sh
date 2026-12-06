@@ -65,4 +65,8 @@ click 560 300; click 700 270; click 800 380; click 690 470; wait 0.3
 click \"Finish\"; wait 0.3; click \"Done\"; wait 0.5
 rightclick \"Polygons\"; click \"Add Area or Perimeter Column\"; click \"Area in Hectares\"; wait 0.3
 rightclick \"Polygons\"; click \"Add Area or Perimeter Column\"; click \"Perimeter in Kilometres\"; wait 1"
+shot plot "open \"$OUT/cities.mapline\"; wait 4
+click \"Plot\"; wait 0.5
+window \"Plot Layouts\"
+click \"New Layout\"; wait 6"
 du -sh "$IMAGES"

@@ -1,0 +1,639 @@
+// Mapline core: plot layouts, the map printed on paper. A layout has a
+// paper (ISO A0–A4, US Letter, Legal, Tabloid, ARCH A–E), portrait or
+// landscape, a scale (1:N on paper), the map's middle, and what goes on
+// the sheet: a title block, an index map, a legend, a north arrow and a
+// scale bar, and a graticule (latitude and longitude lines, labeled at
+// the frame). A map book covers an area with numbered sheets that overlap
+// a little; its index map is the key to them, and each sheet's edges say
+// which sheet goes on. The window draws the same sheets as the PDF.
+//
+// Author: Alexius Academia
+// Date: 2026-12-01
+import cartography
+import geodesy
+
+/// A line of a title block's revisions table.
+public struct Revision {
+    rev: String = ""
+    date: String = ""
+    note: String = ""
+    by: String = ""
+}
+
+public struct PlotLayout {
+    name: String = "Plot 1"
+    /// A name from `paperNames()`.
+    paper: String = "A3"
+    landscape: Bool = true
+    /// The scale on paper: 1:`scale`.
+    scale: Float = 25000.0
+    /// The middle of the map (one sheet), in the map's system.
+    centerX: Float = 0.0
+    centerY: Float = 0.0
+    // The title block.
+    title: String = "Map"
+    project: String = ""
+    company: String = ""
+    preparedBy: String = ""
+    checkedBy: String = ""
+    approvedBy: String = ""
+    date: String = ""
+    notes: String = ""
+    /// A PNG or JPEG for the title block ("" none).
+    logo: String = ""
+    revisions: [Revision] = []
+    // What's on the sheet.
+    indexMap: Bool = true
+    legend: Bool = true
+    northArrow: Bool = true
+    scaleBar: Bool = true
+    graticule: Bool = true
+    // A map book: sheets covering a box (map's system), overlapping.
+    book: Bool = false
+    bookMinX: Float = 0.0
+    bookMinY: Float = 0.0
+    bookMaxX: Float = 0.0
+    bookMaxY: Float = 0.0
+    /// How much neighbouring sheets share, as a part of a sheet (0 to 0.3).
+    overlap: Float = 0.05
+}
+
+/// The papers, with their size in points (1/72 inch), upright.
+public fn paperSizes() -> [(String, Float, Float)] {
+    [
+        ("A0", 2383.94, 3370.39), ("A1", 1683.78, 2383.94), ("A2", 1190.55, 1683.78),
+        ("A3", 841.89, 1190.55), ("A4", 595.28, 841.89),
+        ("Letter", 612.0, 792.0), ("Legal", 612.0, 1008.0), ("Tabloid", 792.0, 1224.0),
+        ("ARCH A", 648.0, 864.0), ("ARCH B", 864.0, 1296.0), ("ARCH C", 1296.0, 1728.0),
+        ("ARCH D", 1728.0, 2592.0), ("ARCH E", 2592.0, 3456.0),
+    ]
+}
+
+public fn paperNames() -> [String] {
+    paperSizes().map { p in p.0 }
+}
+
+/// A layout's page, in points, turned as it says.
+public fn pageSize(_ p: PlotLayout) -> (Float, Float) {
+    var w = 841.89
+    var h = 1190.55
+    for (n, pw, ph) in paperSizes() {
+        if n == p.paper {
+            w = pw
+            h = ph
+        }
+    }
+    if p.landscape { (h, w) } else { (w, h) }
+}
+
+/// Where things go on a sheet (points from the page's top left).
+public struct SheetBoxes {
+    page: (Float, Float) = (0.0, 0.0)
+    /// The map's frame.
+    frame: cartography.Box = cartography.Box()
+    /// The panel beside (landscape) or below (portrait) it, and its parts.
+    panel: cartography.Box = cartography.Box()
+    index: cartography.Box = cartography.Box()
+    legend: cartography.Box = cartography.Box()
+    decor: cartography.Box = cartography.Box()
+    title: cartography.Box = cartography.Box()
+    /// The text size the sheet is written in.
+    font: Float = 9.0
+}
+
+fn rectBox(_ x: Float, _ y: Float, _ w: Float, _ h: Float) -> cartography.Box {
+    cartography.Box(minX: x, minY: y, maxX: x + w, maxY: y + h, empty: false)
+}
+
+/// The sheet's parts: a margin round the page, the map frame, and the
+/// panel (on the right of a landscape page, along the bottom of an upright
+/// one) with the index map, legend, north arrow and scale, and the title
+/// block. Sizes grow with the paper.
+public fn sheetBoxes(_ p: PlotLayout) -> SheetBoxes {
+    let (w, h) = pageSize(p)
+    let short = min(w, h)
+    let font = (short / 842.0 * 9.0).clamped(min: 7.0, max: 20.0)
+    let m = (short * 0.03).clamped(min: 18.0, max: 60.0)
+    let gap = m * 0.5
+    var s = SheetBoxes(page: (w, h), font: font)
+    if p.landscape {
+        let pw = (w * 0.24).clamped(min: 190.0, max: 640.0)
+        s.frame = rectBox(m, m, w - 2.0 * m - gap - pw, h - 2.0 * m)
+        let x = s.frame.maxX + gap
+        let ph = h - 2.0 * m
+        s.panel = rectBox(x, m, pw, ph)
+        let titleH = ph * 0.40
+        let indexH = if p.indexMap { min(pw * 0.75, ph * 0.26) } else { 0.0 }
+        let decorH = ph * 0.11
+        s.index = rectBox(x, m, pw, indexH)
+        s.title = rectBox(x, m + ph - titleH, pw, titleH)
+        s.decor = rectBox(x, s.title.minY - decorH - gap * 0.5, pw, decorH)
+        let ly = s.index.maxY + (if p.indexMap { gap * 0.5 } else { 0.0 })
+        s.legend = rectBox(x, ly, pw, max(s.decor.minY - gap * 0.5 - ly, 0.0))
+    } else {
+        let ph = (h * 0.22).clamped(min: 170.0, max: 720.0)
+        s.frame = rectBox(m, m, w - 2.0 * m, h - 2.0 * m - gap - ph)
+        let y = s.frame.maxY + gap
+        let pw = w - 2.0 * m
+        s.panel = rectBox(m, y, pw, ph)
+        let titleW = pw * 0.45
+        let leftW = pw - titleW - gap
+        let indexW = if p.indexMap { min(ph * 1.25, leftW * 0.45) } else { 0.0 }
+        s.index = rectBox(m, y, indexW, ph)
+        let lx = m + indexW + (if p.indexMap { gap * 0.5 } else { 0.0 })
+        let restW = leftW - (lx - m)
+        s.legend = rectBox(lx, y, restW, ph * 0.68)
+        s.decor = rectBox(lx, y + ph * 0.68, restW, ph * 0.32)
+        s.title = rectBox(m + leftW + gap, y, titleW, ph)
+    }
+    s
+}
+
+/// The map copy that one sheet shows: the frame's size, the scale on
+/// paper (1:N at 72 points an inch; cartography's scale counts 96), the
+/// middle given, nothing selected.
+public fn sheetMap(_ m: cartography.Map, _ p: PlotLayout, centerX: Float, centerY: Float) -> cartography.Map {
+    let s = sheetBoxes(p)
+    var copy = m
+    copy.clearSelection()
+    // (Moves happen at once on paper: no gliding over ticks.)
+    copy.vp.smooth = false
+    copy.vp.stop()
+    copy.vp.resize(s.frame.width(), s.frame.height())
+    copy.vp.show(centerX, centerY, copy.vp.scale, 0.0)
+    copy.setScaleDenominator(p.scale * 96.0 / 72.0)
+    // (Once more: the scale is measured at the middle, which may have moved.)
+    copy.vp.show(centerX, centerY, copy.vp.scale, 0.0)
+    copy.setScaleDenominator(p.scale * 96.0 / 72.0)
+    copy
+}
+
+/// How much of the map one sheet's frame covers, in the map's units.
+public fn frameSpan(_ m: cartography.Map, _ p: PlotLayout, centerX: Float, centerY: Float) -> (Float, Float) {
+    let copy = sheetMap(m, p, centerX: centerX, centerY: centerY)
+    let s = sheetBoxes(p)
+    let u = 1.0 / max(copy.vp.scale, 0.000000000001)
+    (s.frame.width() * u, s.frame.height() * u)
+}
+
+/// The middles of the sheets (map's system): one for a single sheet; for
+/// a map book, a grid over its box, row by row from the top left, each
+/// sheet overlapping its neighbours by `overlap`. Also the grid's columns.
+public fn sheetCenters(_ m: cartography.Map, _ p: PlotLayout) -> ([(Float, Float)], Int) {
+    if !p.book || p.bookMaxX <= p.bookMinX || p.bookMaxY <= p.bookMinY {
+        return ([(p.centerX, p.centerY)], 1)
+    }
+    let mx = (p.bookMinX + p.bookMaxX) / 2.0
+    let my = (p.bookMinY + p.bookMaxY) / 2.0
+    let (fw, fh) = frameSpan(m, p, centerX: mx, centerY: my)
+    let ov = p.overlap.clamped(min: 0.0, max: 0.3)
+    let stepX = fw * (1.0 - ov)
+    let stepY = fh * (1.0 - ov)
+    let bw = p.bookMaxX - p.bookMinX
+    let bh = p.bookMaxY - p.bookMinY
+    let cols = if bw <= fw { 1 } else { Int(ceil((bw - fw) / stepX)) + 1 }
+    let rows = if bh <= fh { 1 } else { Int(ceil((bh - fh) / stepY)) + 1 }
+    let totalW = fw + Float(cols - 1) * stepX
+    let totalH = fh + Float(rows - 1) * stepY
+    var out: [(Float, Float)] = []
+    for r in 0..rows {
+        for c in 0..cols {
+            out.append((mx - totalW / 2.0 + fw / 2.0 + Float(c) * stepX, my + totalH / 2.0 - fh / 2.0 - Float(r) * stepY))
+        }
+    }
+    (out, cols)
+}
+
+/// A nice step for a graticule spanning `span` degrees: 3 to 8 lines.
+public fn graticuleStep(_ span: Float) -> Float {
+    let steps: [Float] = [10.0, 5.0, 2.0, 1.0, 0.5, 0.25, 1.0 / 6.0, 0.1, 1.0 / 12.0, 1.0 / 30.0, 1.0 / 60.0, 0.01, 1.0 / 120.0, 1.0 / 360.0, 0.001, 1.0 / 720.0, 1.0 / 3600.0]
+    for st in steps {
+        if span / st >= 3.0 {
+            return st
+        }
+    }
+    1.0 / 3600.0
+}
+
+/// A latitude or longitude as degrees, minutes (and seconds when they
+/// aren't 0) with its hemisphere: 14°30′N, 121°02′30″E.
+public fn dmsLabel(_ v: Float, latitude: Bool) -> String {
+    let hemi = if latitude { if v < 0.0 { "S" } else { "N" } } else { if v < 0.0 { "W" } else { "E" } }
+    let total = Int(round(abs(v) * 3600.0))
+    let d = total / 3600
+    let mnt = (total % 3600) / 60
+    let sec = total % 60
+    let mm = if mnt < 10 { "0{mnt}" } else { "{mnt}" }
+    if sec == 0 {
+        return "{d}°{mm}′{hemi}"
+    }
+    let ss = if sec < 10 { "0{sec}" } else { "{sec}" }
+    "{d}°{mm}′{ss}″{hemi}"
+}
+
+/// "25,000" for 25000.
+fn grouped(_ v: Float) -> String {
+    cartography.groupedNumber(v)
+}
+
+/// Text cut to fit `width` at `size`, with "…" when cut.
+fn fitText(_ g: Graphics, _ t: String, size: Float, width: Float, weight: Weight = .regular) -> String {
+    if g.textWidth(t, size: size, weight: weight) <= width {
+        return t
+    }
+    var s = t
+    while s.count > 1 && g.textWidth(s + "…", size: size, weight: weight) > width {
+        s = s.substring(from: 0, to: s.count - 1)
+    }
+    s + "…"
+}
+
+/// Draws a sheet of a layout: page `k` of `centers` (the layout's sheets,
+/// with `cols` columns in a map book), the map being `m` (the workspace's).
+/// `credits` are the data's sources to name.
+public fn drawSheet(_ g: Graphics, _ m: cartography.Map, _ p: PlotLayout, k: Int, centers: [(Float, Float)], cols: Int, credits: [String]) {
+    let s = sheetBoxes(p)
+    let f = s.font
+    let ink = Color.rgb(30, 30, 30)
+    let faint = Color.rgb(120, 120, 120)
+    let line = Color.rgb(60, 60, 60)
+    let (pw, ph) = s.page
+    g.fillRect(x: 0, y: 0, width: pw, height: ph, color: .white)
+    let at = if k >= 0 && k < centers.count { centers[k] } else { (p.centerX, p.centerY) }
+    let sm = sheetMap(m, p, centerX: at.0, centerY: at.1)
+    let fr = s.frame
+
+    // The map, in its frame.
+    g.save()
+    g.translate(fr.minX, fr.minY)
+    g.clip(x: 0, y: 0, width: fr.width(), height: fr.height())
+    cartography.drawMap(g, sm)
+    if p.graticule {
+        drawGraticule(g, sm, fr.width(), fr.height(), f)
+    }
+    g.restore()
+    g.strokeRect(x: fr.minX, y: fr.minY, width: fr.width(), height: fr.height(), color: line, lineWidth: max(f * 0.12, 0.8))
+    if p.graticule {
+        drawGraticuleLabels(g, sm, fr, f, faint)
+    }
+    // A map book's neighbours, at the frame's edges.
+    if centers.count > 1 && cols > 0 {
+        let rows = centers.count / cols
+        let r = k / cols
+        let c = k % cols
+        let near: [(Int, Int, String)] = [(r - 1, c, "top"), (r + 1, c, "bottom"), (r, c - 1, "left"), (r, c + 1, "right")]
+        for (nr, nc, side) in near {
+            if nr >= 0 && nr < rows && nc >= 0 && nc < cols {
+                let n = nr * cols + nc + 1
+                let label = "Sheet {n}"
+                let tw = g.textWidth(label, size: f, weight: .semibold) + f
+                let th = f * 1.6
+                var x = (fr.minX + fr.maxX) / 2.0 - tw / 2.0
+                var y = (fr.minY + fr.maxY) / 2.0 - th / 2.0
+                match side {
+                    "top" -> { y = fr.minY + f * 0.4 }
+                    "bottom" -> { y = fr.maxY - th - f * 0.4 }
+                    "left" -> { x = fr.minX + f * 0.4 }
+                    _ -> { x = fr.maxX - tw - f * 0.4 }
+                }
+                g.fillRect(x: x, y: y, width: tw, height: th, color: .rgba(255, 255, 255, 0.85), radius: f * 0.3)
+                g.strokeRect(x: x, y: y, width: tw, height: th, color: line, lineWidth: 0.6, radius: f * 0.3)
+                g.text(label, x: x + tw / 2.0, y: y + th / 2.0, size: f, color: ink, weight: .semibold, align: .center)
+            }
+        }
+    }
+
+    // The index map: where this sheet (and, in a book, every sheet) is.
+    if p.indexMap && s.index.height() > 0.0 {
+        drawIndexMap(g, m, p, s.index, k, centers, sm, f)
+    }
+
+    // The legend.
+    if p.legend && s.legend.height() > f * 4.0 {
+        let lb = s.legend
+        g.text("LEGEND", x: lb.minX, y: lb.minY, size: f * 0.85, color: faint, weight: .semibold)
+        g.save()
+        g.clip(x: lb.minX, y: lb.minY + f * 1.4, width: lb.width(), height: lb.height() - f * 1.4)
+        let _size = cartography.drawLegend(g, sm, x: lb.minX - 8.0, y: lb.minY + f * 1.2, maxEntries: 40)
+        g.restore()
+    }
+
+    // North arrow, scale bar and the scale in words.
+    let db = s.decor
+    var dx = db.minX
+    if p.northArrow {
+        let size = (db.height() * 0.55).clamped(min: 18.0, max: 90.0)
+        cartography.drawNorthArrow(g, sm, x: dx + size * 0.6, y: db.minY + size * 0.2, size: size, color: ink)
+        dx += size * 1.5
+    }
+    if p.scaleBar {
+        let barW = (db.maxX - dx - f).clamped(min: 60.0, max: 360.0)
+        cartography.drawMapScaleBar(g, sm, x: dx, y: db.minY + db.height() * 0.45, maxWidth: barW, color: ink)
+    }
+    g.text("Scale 1:{grouped(p.scale)} on {p.paper}", x: dx, y: db.minY + db.height() * 0.62, size: f, color: ink)
+
+    // The title block.
+    drawTitleBlock(g, p, s.title, k, centers.count, credits, f)
+}
+
+// Latitude and longitude lines across the frame (drawn in the frame's
+// space, clipped to it).
+fn drawGraticule(_ g: Graphics, _ sm: cartography.Map, _ w: Float, _ h: Float, _ f: Float) {
+    let (lonMin, lonMax, latMin, latMax) = frameLonLat(sm, w, h)
+    let step = graticuleStep(max(lonMax - lonMin, latMax - latMin) / 1.0)
+    let color = Color.rgba(40, 40, 40, 0.45)
+    var lon = ceil(lonMin / step) * step
+    while lon <= lonMax {
+        var pts: [Float] = []
+        for i in 0..21 {
+            let lat = latMin + (latMax - latMin) * Float(i) / 20.0
+            let (x, y) = sm.crs.fromWGS84(lon, lat)
+            let (sx, sy) = sm.vp.toScreen(x, y)
+            pts.append(sx)
+            pts.append(sy)
+        }
+        g.beginPath()
+        g.lines(pts)
+        g.stroke(color, width: max(f * 0.06, 0.4), dash: [f * 0.4, f * 0.3])
+        lon += step
+    }
+    var lat = ceil(latMin / step) * step
+    while lat <= latMax {
+        var pts: [Float] = []
+        for i in 0..21 {
+            let lo = lonMin + (lonMax - lonMin) * Float(i) / 20.0
+            let (x, y) = sm.crs.fromWGS84(lo, lat)
+            let (sx, sy) = sm.vp.toScreen(x, y)
+            pts.append(sx)
+            pts.append(sy)
+        }
+        g.beginPath()
+        g.lines(pts)
+        g.stroke(color, width: max(f * 0.06, 0.4), dash: [f * 0.4, f * 0.3])
+        lat += step
+    }
+}
+
+// The longitudes and latitudes a frame `w` × `h` (points) covers.
+fn frameLonLat(_ sm: cartography.Map, _ w: Float, _ h: Float) -> (Float, Float, Float, Float) {
+    var lonMin = 1000.0
+    var lonMax = -1000.0
+    var latMin = 1000.0
+    var latMax = -1000.0
+    for (sx, sy) in [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h), (w / 2.0, 0.0), (w / 2.0, h), (0.0, h / 2.0), (w, h / 2.0)] {
+        let (x, y) = sm.vp.toWorld(sx, sy)
+        let (lon, lat) = sm.crs.toWGS84(x, y)
+        if lon.isFinite && lat.isFinite {
+            lonMin = min(lonMin, lon)
+            lonMax = max(lonMax, lon)
+            latMin = min(latMin, lat)
+            latMax = max(latMax, lat)
+        }
+    }
+    (lonMin, lonMax, latMin.clamped(min: -85.0, max: 85.0), latMax.clamped(min: -85.0, max: 85.0))
+}
+
+// The graticule's values, outside the frame: longitudes above and below
+// it, latitudes beside it (turned).
+fn drawGraticuleLabels(_ g: Graphics, _ sm: cartography.Map, _ fr: cartography.Box, _ f: Float, _ color: Color) {
+    let w = fr.width()
+    let h = fr.height()
+    let (lonMin, lonMax, latMin, latMax) = frameLonLat(sm, w, h)
+    let step = graticuleStep(max(lonMax - lonMin, latMax - latMin))
+    let size = f * 0.75
+    let (_, latBottom) = sm.crs.toWGS84(sm.vp.toWorld(w / 2.0, h).0, sm.vp.toWorld(w / 2.0, h).1)
+    let (_, latTop) = sm.crs.toWGS84(sm.vp.toWorld(w / 2.0, 0.0).0, sm.vp.toWorld(w / 2.0, 0.0).1)
+    var lon = ceil(lonMin / step) * step
+    while lon <= lonMax {
+        let (bx, _) = sm.vp.toScreen(sm.crs.fromWGS84(lon, latBottom).0, sm.crs.fromWGS84(lon, latBottom).1)
+        let (tx, _) = sm.vp.toScreen(sm.crs.fromWGS84(lon, latTop).0, sm.crs.fromWGS84(lon, latTop).1)
+        if bx > f && bx < w - f {
+            g.text(dmsLabel(lon, latitude: false), x: fr.minX + bx, y: fr.maxY + size * 0.25, size: size, color: color, align: .top)
+        }
+        if tx > f && tx < w - f {
+            g.text(dmsLabel(lon, latitude: false), x: fr.minX + tx, y: fr.minY - size * 0.25, size: size, color: color, align: .bottom)
+        }
+        lon += step
+    }
+    let (lonLeft, _) = sm.crs.toWGS84(sm.vp.toWorld(0.0, h / 2.0).0, sm.vp.toWorld(0.0, h / 2.0).1)
+    var lat = ceil(latMin / step) * step
+    while lat <= latMax {
+        let (_, ly) = sm.vp.toScreen(sm.crs.fromWGS84(lonLeft, lat).0, sm.crs.fromWGS84(lonLeft, lat).1)
+        if ly > f * 3.0 && ly < h - f * 3.0 {
+            g.text(dmsLabel(lat, latitude: true), x: fr.minX - size * 0.25, y: fr.minY + ly, size: size, color: color, align: .bottom, angle: -pi / 2.0)
+        }
+        lat += step
+    }
+}
+
+/// The index map's own map: the basemap and every layer (no labels; they'd
+/// be too small) round the sheets, in a box `w` × `h` points. Its tiles
+/// are fetched like a sheet's.
+public fn indexMap(_ m: cartography.Map, _ p: PlotLayout, centers: [(Float, Float)], w: Float, h: Float) -> cartography.Map {
+    var im = m
+    im.clearSelection()
+    for i in 0..im.layers.count {
+        im.layers[i].labels.enabled = false
+    }
+    im.background = .rgb(236, 241, 244)
+    let (hw, hh) = halfFrame(m, p, centers)
+    var area = cartography.Box()
+    for c in centers {
+        area.include(rectBox(c.0 - hw, c.1 - hh, hw * 2.0, hh * 2.0))
+    }
+    // Room round the sheets (more round a single one), so it says where.
+    let pad = max(area.width(), area.height()) * (if centers.count > 1 { 0.15 } else { 2.0 })
+    let show = rectBox(area.minX - pad, area.minY - pad, area.width() + 2.0 * pad, area.height() + 2.0 * pad)
+    im.vp.smooth = false
+    im.vp.stop()
+    im.vp.resize(w, h)
+    // (Set at once: the viewport's fit moves there smoothly, over ticks.)
+    let fitScale = min(w / max(show.width(), 0.000001), h / max(show.height(), 0.000001)) * 0.95
+    im.vp.show((show.minX + show.maxX) / 2.0, (show.minY + show.maxY) / 2.0, fitScale, 0.0)
+    im
+}
+
+// Half a sheet's frame, across and up, in the map's units.
+fn halfFrame(_ m: cartography.Map, _ p: PlotLayout, _ centers: [(Float, Float)]) -> (Float, Float) {
+    let c = if centers.isEmpty { (p.centerX, p.centerY) } else { centers[0] }
+    let (fw, fh) = frameSpan(m, p, centerX: c.0, centerY: c.1)
+    (fw / 2.0, fh / 2.0)
+}
+
+// The index map: the basemap and the layers round the sheets, the sheets
+// outlined and numbered (a book), this sheet filled.
+fn drawIndexMap(_ g: Graphics, _ m: cartography.Map, _ p: PlotLayout, _ b: cartography.Box, _ k: Int, _ centers: [(Float, Float)], _ sm: cartography.Map, _ f: Float) {
+    let im = indexMap(m, p, centers: centers, w: b.width(), h: b.height())
+    let (hw, hh) = halfFrame(m, p, centers)
+    g.save()
+    g.translate(b.minX, b.minY)
+    g.clip(x: 0, y: 0, width: b.width(), height: b.height())
+    cartography.drawMap(g, im)
+    for (n, c) in centers.enumerated() {
+        let (cx, cy) = c
+        let (x1, y1) = im.vp.toScreen(cx - hw, cy + hh)
+        let (x2, y2) = im.vp.toScreen(cx + hw, cy - hh)
+        let here = n == k
+        g.fillRect(x: x1, y: y1, width: x2 - x1, height: y2 - y1, color: if here { .rgba(220, 50, 40, 0.30) } else { .clear })
+        g.strokeRect(x: x1, y: y1, width: x2 - x1, height: y2 - y1, color: if here { .rgb(200, 40, 30) } else { .rgb(60, 60, 60) }, lineWidth: if here { 1.4 } else { 0.6 })
+        if centers.count > 1 && x2 - x1 > f {
+            g.text("{n + 1}", x: (x1 + x2) / 2.0, y: (y1 + y2) / 2.0, size: min(f * 0.9, (y2 - y1) * 0.6), color: .rgb(30, 30, 30), weight: if here { .bold } else { .regular }, align: .center)
+        }
+    }
+    g.restore()
+    g.strokeRect(x: b.minX, y: b.minY, width: b.width(), height: b.height(), color: .rgb(60, 60, 60), lineWidth: 0.8)
+    g.text(if centers.count > 1 { "KEY MAP" } else { "INDEX MAP" }, x: b.minX + f * 0.4, y: b.minY + f * 0.3, size: f * 0.75, color: .rgb(90, 90, 90), weight: .semibold, halo: .white, haloWidth: 2)
+}
+
+// The title block: a ruled table.
+fn drawTitleBlock(_ g: Graphics, _ p: PlotLayout, _ b: cartography.Box, _ k: Int, _ count: Int, _ credits: [String], _ f: Float) {
+    let ink = Color.rgb(30, 30, 30)
+    let faint = Color.rgb(110, 110, 110)
+    let rule = Color.rgb(60, 60, 60)
+    let x = b.minX
+    let w = b.width()
+    let pad = f * 0.5
+    g.strokeRect(x: x, y: b.minY, width: w, height: b.height(), color: rule, lineWidth: max(f * 0.12, 0.8))
+    var y = b.minY
+
+    // A small caption and its value in a cell.
+    fn cell(_ cx: Float, _ cy: Float, _ cw: Float, _ ch: Float, _ caption: String, _ value: String, size: Float, weight: Weight) {
+        g.strokeRect(x: cx, y: cy, width: cw, height: ch, color: rule, lineWidth: 0.5)
+        g.text(caption.uppercase(), x: cx + pad, y: cy + pad * 0.6, size: f * 0.62, color: faint, weight: .semibold)
+        g.text(fitText(g, value, size: size, width: cw - 2.0 * pad, weight: weight), x: cx + pad, y: cy + pad * 0.6 + f * 0.85, size: size, color: ink, weight: weight)
+    }
+
+    // Company (with its logo) and the title.
+    let headH = f * 4.2
+    if p.logo != "" {
+        let lh = headH - 2.0 * pad
+        let _drawn = g.image(p.logo, x: x + w - pad - lh * 1.6, y: y + pad, width: lh * 1.6, height: lh)
+    }
+    g.text(fitText(g, if p.company == "" { " " } else { p.company }, size: f * 1.1, width: w * 0.62, weight: .semibold), x: x + pad, y: y + pad, size: f * 1.1, color: ink, weight: .semibold)
+    g.text(fitText(g, p.title, size: f * 1.7, width: w - 2.0 * pad - (if p.logo != "" { headH * 1.6 } else { 0.0 }), weight: .bold), x: x + pad, y: y + pad + f * 1.5, size: f * 1.7, color: ink, weight: .bold)
+    y += headH
+    g.line(x, y, x + w, y, color: rule, width: 0.5)
+
+    let rowH = f * 2.6
+    cell(x, y, w, rowH, "Project", p.project, size: f, weight: .regular)
+    y += rowH
+    let third = w / 3.0
+    cell(x, y, third, rowH, "Prepared by", p.preparedBy, size: f, weight: .regular)
+    cell(x + third, y, third, rowH, "Checked by", p.checkedBy, size: f, weight: .regular)
+    cell(x + 2.0 * third, y, third, rowH, "Approved by", p.approvedBy, size: f, weight: .regular)
+    y += rowH
+    cell(x, y, third, rowH, "Date", p.date, size: f, weight: .regular)
+    cell(x + third, y, third, rowH, "Scale", "1:{grouped(p.scale)}", size: f, weight: .regular)
+    cell(x + 2.0 * third, y, third, rowH, "Sheet", "{k + 1} of {count}", size: f, weight: .semibold)
+    y += rowH
+
+    // Revisions: the last few.
+    if !p.revisions.isEmpty {
+        let rh = f * 1.5
+        g.text("REVISIONS", x: x + pad, y: y + pad * 0.6, size: f * 0.62, color: faint, weight: .semibold)
+        y += rh
+        let cw: [Float] = [w * 0.12, w * 0.22, w * 0.50, w * 0.16]
+        let heads = ["Rev", "Date", "Description", "By"]
+        var cx = x
+        for (n, hd) in heads.enumerated() {
+            g.strokeRect(x: cx, y: y, width: cw[n], height: rh, color: rule, lineWidth: 0.4)
+            g.text(hd, x: cx + pad * 0.6, y: y + rh / 2.0, size: f * 0.7, color: faint, weight: .semibold, align: .leading)
+            cx += cw[n]
+        }
+        y += rh
+        let shown = if p.revisions.count > 4 { p.revisions.count - 4 } else { 0 }
+        for r in shown..p.revisions.count {
+            let rv = p.revisions[r]
+            cx = x
+            for (n, v) in [rv.rev, rv.date, rv.note, rv.by].enumerated() {
+                g.strokeRect(x: cx, y: y, width: cw[n], height: rh, color: rule, lineWidth: 0.4)
+                g.text(fitText(g, v, size: f * 0.75, width: cw[n] - pad), x: cx + pad * 0.6, y: y + rh / 2.0, size: f * 0.75, color: ink, align: .leading)
+                cx += cw[n]
+            }
+            y += rh
+        }
+    }
+
+    // Notes, then the data's sources.
+    let bottom = b.maxY
+    let creditText = if credits.isEmpty { "" } else { "Data: " + credits.joined(separator: "; ") }
+    let creditH = if creditText == "" { 0.0 } else { f * 1.6 }
+    if p.notes != "" && bottom - creditH - y > f * 2.0 {
+        g.text("NOTES", x: x + pad, y: y + pad * 0.6, size: f * 0.62, color: faint, weight: .semibold)
+        var ny = y + pad * 0.6 + f * 0.9
+        for noteLine in p.notes.split("\n") {
+            if ny + f > bottom - creditH {
+                break
+            }
+            g.text(fitText(g, noteLine, size: f * 0.8, width: w - 2.0 * pad), x: x + pad, y: ny, size: f * 0.8, color: ink)
+            ny += f * 1.15
+        }
+    }
+    if creditText != "" {
+        g.line(x, bottom - creditH, x + w, bottom - creditH, color: rule, width: 0.4)
+        g.text(fitText(g, creditText, size: f * 0.6, width: w - 2.0 * pad), x: x + pad, y: bottom - creditH / 2.0, size: f * 0.6, color: faint, align: .leading)
+    }
+}
+
+/// Who to credit for what a sheet shows: the tile layers' attributions,
+/// and OpenStreetMap for downloaded names.
+public fn plotCredits(_ m: cartography.Map) -> [String] {
+    var out: [String] = []
+    for l in m.layers {
+        if l.visible && l.kind == .tiles && l.attribution != "" && !out.contains(l.attribution) {
+            out.append(l.attribution)
+        }
+    }
+    out
+}
+
+/// A scale rounded to one a map would use: 1, 2, 2.5 or 5 times a power
+/// of ten (1:23,817 becomes 1:25,000).
+public fn roundScale(_ n: Float) -> Float {
+    if !(n > 0.0) || !n.isFinite {
+        return 25000.0
+    }
+    // The nearest of them, by ratio.
+    let p = pow(10.0, floor(log10(n)))
+    var best = p
+    for m in [1.0, 2.0, 2.5, 5.0, 10.0] {
+        if abs(log(n / (m * p))) < abs(log(n / best)) {
+            best = m * p
+        }
+    }
+    best
+}
+
+/// Today, as a title block writes it: 2026-12-01.
+public fn todayText() -> String {
+    formatDate(now(), format: "yyyy-MM-dd")
+}
+
+/// The label of the `n`th revision: 0, then A, B, C…
+public fn revisionLabel(_ n: Int) -> String {
+    if n == 0 {
+        return "0"
+    }
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    let i = (n - 1) % 26
+    letters.substring(from: i, to: i + 1)
+}
+
+/// The box round every layer but the basemap (map's system).
+public fn dataExtent(_ ws: Workspace) -> cartography.Box {
+    var b = cartography.Box()
+    for i in 0..ws.infos.count {
+        if !ws.infos[i].basemap {
+            b.include(ws.map.layerExtent(i))
+        }
+    }
+    b
+}
+
+/// The index map of a layout's sheets, as its panel shows it (for
+/// fetching its tiles).
+public fn sheetIndexMap(_ m: cartography.Map, _ p: PlotLayout) -> cartography.Map {
+    let s = sheetBoxes(p)
+    let (centers, _cols) = sheetCenters(m, p)
+    indexMap(m, p, centers: centers, w: max(s.index.width(), 10.0), h: max(s.index.height(), 10.0))
+}

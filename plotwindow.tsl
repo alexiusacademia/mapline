@@ -1,0 +1,401 @@
+// Mapline: the Plot Layouts window. The layouts of the map are listed on
+// the left; the sheet chosen shows in the middle as it will print (with
+// the sheet of a map book to look at); the right column sets the paper,
+// the scale and where the map is, what goes on the sheet, the title block
+// and its revisions, and the map book. Export PDF… gets the basemap tiles
+// the sheets need and writes every sheet to one PDF. See core/plot.tsl.
+//
+// Author: Alexius Academia
+// Date: 2026-12-01
+import cartography
+import "core"
+
+view PlotWindow(ws: bind core.Workspace, picked: bind Int, onExport: fn(Int)) {
+    // The sheet of a map book being looked at.
+    state sheet = 0
+    state scaleText = ""
+    state shownFor = -1
+    // Basemap tiles asked for the preview (so it fills in as they come).
+    state fetched = 0
+    state listWidth = 210.0
+
+    HSplit(size: listWidth) {
+        // The layouts.
+        VStack(spacing: 0, alignment: .leading) {
+            HStack(spacing: 2) {
+                Text("Layouts").font(size: 11, weight: .semibold).color(.secondary)
+                Spacer()
+                IconButton(icon: .plus, tip: "New layout of the map as it is now") { addLayout() }
+                IconButton(icon: .copy, tip: "Duplicate the layout") { duplicate() }
+                    .disabled(picked < 0 || picked >= ws.plots.count)
+                IconButton(icon: .trash, tip: "Delete the layout") { remove() }
+                    .disabled(picked < 0 || picked >= ws.plots.count)
+            }
+            .padding(top: 6, leading: 10, bottom: 6, trailing: 6)
+            Scroll {
+                VStack(spacing: 2, alignment: .leading) {
+                    if ws.plots.isEmpty {
+                        Text("No layouts yet: + makes one of the map as it is now.")
+                            .font(size: 12)
+                            .color(.secondary)
+                            .padding(10)
+                    }
+                    for (k, p) in ws.plots.enumerated() {
+                        VStack(spacing: 1, alignment: .leading) {
+                            Text(p.name).font(size: 13, weight: if k == picked { .semibold } else { .regular })
+                            Text("{p.paper} {if p.landscape { "landscape" } else { "portrait" }} · 1:{cartography.groupedNumber(p.scale)}{if p.book { " · map book" } else { "" }}")
+                                .font(size: 11)
+                                .color(.secondary)
+                        }
+                        .padding(horizontal: 8, vertical: 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(if k == picked { .highlight } else { .clear }, radius: 5)
+                        .hoverBackground(if k == picked { .highlight } else { .lightGray }, radius: 5)
+                        .onTap {
+                            picked = k
+                            sheet = 0
+                        }
+                    }
+                }
+                .padding(4)
+            }
+        }
+        .background(.sidebar)
+
+        if picked >= 0 && picked < ws.plots.count {
+            HStack(spacing: 0) {
+                // The sheet as it prints.
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        let (centers, _cols) = core.sheetCenters(ws.map, ws.plots[picked])
+                        if centers.count > 1 {
+                            IconButton(icon: .chevronLeft, tip: "Previous sheet") { sheet = max(sheet - 1, 0) }
+                            Text("Sheet {min(sheet, centers.count - 1) + 1} of {centers.count}").font(size: 12)
+                            IconButton(icon: .chevronRight, tip: "Next sheet") { sheet = min(sheet + 1, centers.count - 1) }
+                        } else {
+                            Text("One sheet").font(size: 12).color(.secondary)
+                        }
+                        Spacer()
+                        ToolButton(icon: .download, label: "Export PDF…", tip: "Every sheet of the layout, in one PDF") { onExport(picked) }
+                    }
+                    .padding(horizontal: 10, vertical: 6)
+                    Divider()
+                    Canvas { g in
+                        let p = ws.plots[picked]
+                        let (centers, cols) = core.sheetCenters(ws.map, p)
+                        let (pw, ph) = core.pageSize(p)
+                        let z = min((g.width - 32.0) / pw, (g.height - 32.0) / ph)
+                        g.fillRect(x: 0, y: 0, width: g.width, height: g.height, color: .rgb(120, 124, 130))
+                        g.save()
+                        g.translate((g.width - pw * z) / 2.0, (g.height - ph * z) / 2.0)
+                        g.fillRect(x: 3, y: 4, width: pw * z, height: ph * z, color: .rgba(0, 0, 0, 0.25))
+                        g.zoom(z)
+                        core.drawSheet(g, ws.map, p, k: min(sheet, centers.count - 1), centers: centers, cols: cols,
+                                       credits: core.plotCredits(ws.map))
+                        g.restore()
+                        // (Draws again when tiles come: `fetched` changes.)
+                        let _f = fetched
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+
+                Divider()
+                // The settings.
+                Scroll {
+                    PlotSettings(ws: ws, k: picked, scaleText: scaleText, onChanged: { previewTiles() })
+                        .padding(14)
+                }
+                .frame(width: 370)
+            }
+        } else {
+            VStack(spacing: 10) {
+                Icon(.print).font(size: 34).color(.secondary)
+                Text("Plot layouts put the map on paper").font(size: 15, weight: .semibold)
+                Text("A title block, an index map, a legend, a north arrow, a scale bar and a graticule; one sheet, or a map book of many. Export them as a PDF.")
+                    .font(size: 12)
+                    .color(.secondary)
+                    .textAlignment(.center)
+                    .frame(width: 380)
+                Button("New Layout") { addLayout() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+    .onAppear {
+        if picked < 0 && !ws.plots.isEmpty {
+            picked = 0
+        }
+        previewTiles()
+    }
+
+    // A layout of the map as it is now: its middle, about its scale (a
+    // round number), A3 landscape, the title from the project.
+    fn addLayout() {
+        var p = core.PlotLayout(name: "Plot {ws.plots.count + 1}")
+        p.centerX = ws.map.vp.centerX
+        p.centerY = ws.map.vp.centerY
+        p.scale = core.roundScale(ws.map.scaleDenominator() * 72.0 / 96.0)
+        p.title = if ws.path == "" { "Map" } else { ws.path.fileName.replace(".mapline", with: "").replace(".smap", with: "") }
+        p.date = core.todayText()
+        let b = core.dataExtent(ws)
+        if !b.empty {
+            p.bookMinX = b.minX
+            p.bookMinY = b.minY
+            p.bookMaxX = b.maxX
+            p.bookMaxY = b.maxY
+        }
+        ws.plots.append(p)
+        ws.dirty = true
+        picked = ws.plots.count - 1
+        sheet = 0
+        previewTiles()
+    }
+
+    fn duplicate() {
+        if picked >= 0 && picked < ws.plots.count {
+            var p = ws.plots[picked]
+            p.name = p.name + " copy"
+            ws.plots.append(p)
+            ws.dirty = true
+            picked = ws.plots.count - 1
+        }
+    }
+
+    fn remove() {
+        if picked >= 0 && picked < ws.plots.count && confirm("Delete the layout “{ws.plots[picked].name}”?", confirmLabel: "Delete") {
+            ws.plots.remove(at: picked)
+            ws.dirty = true
+            picked = min(picked, ws.plots.count - 1)
+            sheet = 0
+        }
+    }
+
+    // Gets the basemap tiles the sheet being shown needs, so the preview
+    // fills in.
+    fn previewTiles() {
+        if picked < 0 || picked >= ws.plots.count {
+            return
+        }
+        let p = ws.plots[picked]
+        let (centers, _cols) = core.sheetCenters(ws.map, p)
+        let at = centers[min(sheet, centers.count - 1)]
+        let sm = core.sheetMap(ws.map, p, centerX: at.0, centerY: at.1)
+        let _started = cartography.fetchTiles(sm, userAgent: cartography.tileUserAgent(), arrived: { path, ok in
+            fetched += 1
+        }) { paths in
+            fetched += 1
+        }
+        if p.indexMap {
+            let _index = cartography.fetchTiles(core.sheetIndexMap(ws.map, p), userAgent: cartography.tileUserAgent(), arrived: { path, ok in
+                fetched += 1
+            }) { paths in
+                fetched += 1
+            }
+        }
+    }
+}
+
+// The settings of layout `k`.
+view PlotSettings(ws: bind core.Workspace, k: Int, scaleText: bind String, onChanged: fn()) {
+    let p = ws.plots[k]
+
+    VStack(spacing: 10, alignment: .leading) {
+        Section(title: "Layout")
+        Grid(spacing: 8) {
+            GridRow {
+                Label(text: "Name")
+                TextField("Name", text: ws.plots[k].name, onChange: { ws.dirty = true }).frame(width: 220)
+            }
+            GridRow {
+                Label(text: "Paper")
+                Picker(selection: ws.plots[k].paper, style: .menu, onChange: { changed() }) {
+                    for n in core.paperNames() {
+                        Text(n).tag(n)
+                    }
+                }
+                .frame(width: 130)
+            }
+            GridRow {
+                Label(text: "")
+                Picker(selection: ws.plots[k].landscape, style: .segmented, onChange: { changed() }) {
+                    Text("Landscape").tag(true)
+                    Text("Portrait").tag(false)
+                }
+            }
+            GridRow {
+                Label(text: "Scale  1:")
+                HStack(spacing: 6) {
+                    TextField("25000", text: scaleText, onChange: { setScale() }).frame(width: 110)
+                    Text(cartography.groupedNumber(p.scale)).font(size: 11).color(.secondary)
+                }
+            }
+        }
+        HStack(spacing: 6) {
+            Button("Center on the Map View") {
+                ws.plots[k].centerX = ws.map.vp.centerX
+                ws.plots[k].centerY = ws.map.vp.centerY
+                changed()
+            }
+            Button("Use the Map's Scale") {
+                ws.plots[k].scale = core.roundScale(ws.map.scaleDenominator() * 72.0 / 96.0)
+                scaleText = "{Int(ws.plots[k].scale)}"
+                changed()
+            }
+        }
+
+        Section(title: "On the sheet")
+        Toggle("Index map (the key map of a map book)", isOn: ws.plots[k].indexMap, onChange: { changed() })
+        Toggle("Legend", isOn: ws.plots[k].legend, onChange: { changed() })
+        Toggle("North arrow", isOn: ws.plots[k].northArrow, onChange: { changed() })
+        Toggle("Scale bar", isOn: ws.plots[k].scaleBar, onChange: { changed() })
+        Toggle("Graticule (latitude and longitude lines)", isOn: ws.plots[k].graticule, onChange: { changed() })
+
+        Section(title: "Title block")
+        Grid(spacing: 8) {
+            GridRow {
+                Label(text: "Title")
+                TextField("Map title", text: ws.plots[k].title, onChange: { ws.dirty = true }).frame(width: 220)
+            }
+            GridRow {
+                Label(text: "Project")
+                TextField("", text: ws.plots[k].project, onChange: { ws.dirty = true }).frame(width: 220)
+            }
+            GridRow {
+                Label(text: "Company")
+                TextField("", text: ws.plots[k].company, onChange: { ws.dirty = true }).frame(width: 220)
+            }
+            GridRow {
+                Label(text: "Logo")
+                HStack(spacing: 6) {
+                    Text(if p.logo == "" { "None" } else { p.logo.fileName }).font(size: 12).color(.secondary).frame(width: 110, alignment: .leading)
+                    Button("Choose…") {
+                        if let path = openFile(title: "A logo for the title block", types: ["png", "jpg", "jpeg"]) {
+                            ws.plots[k].logo = path
+                            changed()
+                        }
+                    }
+                    if p.logo != "" {
+                        IconButton(icon: .close, tip: "No logo") {
+                            ws.plots[k].logo = ""
+                            changed()
+                        }
+                    }
+                }
+            }
+            GridRow {
+                Label(text: "Prepared by")
+                TextField("", text: ws.plots[k].preparedBy, onChange: { ws.dirty = true }).frame(width: 220)
+            }
+            GridRow {
+                Label(text: "Checked by")
+                TextField("", text: ws.plots[k].checkedBy, onChange: { ws.dirty = true }).frame(width: 220)
+            }
+            GridRow {
+                Label(text: "Approved by")
+                TextField("", text: ws.plots[k].approvedBy, onChange: { ws.dirty = true }).frame(width: 220)
+            }
+            GridRow {
+                Label(text: "Date")
+                TextField("2026-12-01", text: ws.plots[k].date, onChange: { ws.dirty = true }).frame(width: 220)
+            }
+            GridRow {
+                Label(text: "Notes")
+                TextField("", text: ws.plots[k].notes, lines: 3, onChange: { ws.dirty = true }).frame(width: 220)
+            }
+        }
+
+        Section(title: "Revisions")
+        if !p.revisions.isEmpty {
+            Grid(spacing: 4) {
+                GridRow {
+                    Text("Rev").font(size: 11).color(.secondary)
+                    Text("Date").font(size: 11).color(.secondary)
+                    Text("Description").font(size: 11).color(.secondary)
+                    Text("By").font(size: 11).color(.secondary)
+                    Text("")
+                }
+                for (r, _rv) in p.revisions.enumerated() {
+                    GridRow {
+                        TextField("", text: ws.plots[k].revisions[r].rev, onChange: { ws.dirty = true }).frame(width: 36)
+                        TextField("", text: ws.plots[k].revisions[r].date, onChange: { ws.dirty = true }).frame(width: 82)
+                        TextField("", text: ws.plots[k].revisions[r].note, onChange: { ws.dirty = true }).frame(width: 120)
+                        TextField("", text: ws.plots[k].revisions[r].by, onChange: { ws.dirty = true }).frame(width: 40)
+                        IconButton(icon: .close, tip: "Remove the revision") {
+                            ws.plots[k].revisions.remove(at: r)
+                            ws.dirty = true
+                        }
+                    }
+                }
+            }
+        }
+        Button("Add Revision") {
+            let n = ws.plots[k].revisions.count
+            ws.plots[k].revisions.append(core.Revision(rev: core.revisionLabel(n), date: core.todayText()))
+            ws.dirty = true
+        }
+
+        Section(title: "Map book")
+        Toggle("Several sheets covering an area", isOn: ws.plots[k].book, onChange: { changed() })
+        if p.book {
+            let (centers, cols) = core.sheetCenters(ws.map, p)
+            Text("{centers.count} sheet{if centers.count == 1 { "" } else { "s" }}: {cols} across, {centers.count / max(cols, 1)} down")
+                .font(size: 12)
+            HStack(spacing: 6) {
+                Text("Cover").font(size: 12)
+                Button("All Layers") {
+                    let b = core.dataExtent(ws)
+                    setBook(b)
+                }
+                Button("The Map View") {
+                    setBook(cartography.visibleBox(ws.map.vp))
+                }
+                if let at = ws.indexOf(ws.idsTopFirst().first ?? -1) {
+                    Button("Top Layer") {
+                        setBook(ws.map.layerExtent(at))
+                    }
+                    .tooltip("The area of “{ws.map.layers[at].name}”")
+                }
+            }
+            HStack(spacing: 6) {
+                Text("Overlap").font(size: 12)
+                Stepper(value: ws.plots[k].overlap, step: 0.05, from: 0, to: 0.3, onChange: { changed() })
+                Text("{Int(round(p.overlap * 100.0))}%").font(size: 12)
+            }
+        }
+    }
+    .onAppear {
+        scaleText = "{Int(p.scale)}"
+    }
+
+    fn changed() {
+        ws.dirty = true
+        onChanged()
+    }
+
+    fn setScale() {
+        if let v = parseFloat(scaleText.replace(",", with: "").trim()).value() {
+            if v >= 10.0 && v <= 100000000.0 {
+                ws.plots[k].scale = v
+                changed()
+            }
+        }
+    }
+
+    fn setBook(_ b: cartography.Box) {
+        if !b.empty {
+            ws.plots[k].bookMinX = b.minX
+            ws.plots[k].bookMinY = b.minY
+            ws.plots[k].bookMaxX = b.maxX
+            ws.plots[k].bookMaxY = b.maxY
+            changed()
+        }
+    }
+}
+
+view Section(title: String) {
+    Text(title.uppercase()).font(size: 11, weight: .semibold).color(.secondary).padding(top: 6)
+}
+
+view Label(text: String) {
+    Text(text).font(size: 12).frame(width: 84, alignment: .trailing)
+}

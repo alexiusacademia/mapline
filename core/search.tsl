@@ -28,7 +28,7 @@ struct NominatimHit {
 }
 
 public fn userAgent() -> String {
-    "Mapline/0.8 (https://syncster.dev)"
+    "Mapline/0.9 (https://syncster.dev)"
 }
 
 /// The address that searches for `query`, giving at most `limit` places.

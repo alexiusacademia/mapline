@@ -1,0 +1,248 @@
+// Mapline core: geotagged photos. A JPEG's EXIF block (APP1) says where
+// the camera was (GPS latitude, longitude, altitude), which way it looked
+// (GPSImgDirection) and when (DateTimeOriginal). Photos with a place
+// become points of a layer whose `photo` column holds each file's path,
+// so a clicked point shows its photo. Only the first 256 KB of each file
+// is read.
+//
+// Author: Alexius Academia
+// Date: 2026-12-01
+import cartography
+
+/// What a photo's EXIF says about where and when it was taken.
+public struct PhotoPlace {
+    lon: Float = 0.0 / 0.0
+    lat: Float = 0.0 / 0.0
+    /// Metres above the sea (NaN: not given).
+    altitude: Float = 0.0 / 0.0
+    /// Degrees from north the camera faced (NaN: not given).
+    direction: Float = 0.0 / 0.0
+    /// "2026:11:30 14:05:09", as cameras write it ("" not given).
+    taken: String = ""
+}
+
+// Numbers in the EXIF block, in its byte order.
+struct ExifReader {
+    d: Data = Data()
+    bytes: [Int] = []
+    /// Where the TIFF header starts in `d`.
+    base: Int = 0
+    big: Bool = false
+
+    fn u16(_ at: Int) -> Int {
+        let i = base + at
+        if i < 0 || i + 2 > bytes.count {
+            return 0
+        }
+        if big { bytes[i] * 256 + bytes[i + 1] } else { bytes[i + 1] * 256 + bytes[i] }
+    }
+
+    fn u32(_ at: Int) -> Int {
+        let i = base + at
+        if i < 0 || i + 4 > bytes.count {
+            return 0
+        }
+        if big {
+            ((bytes[i] * 256 + bytes[i + 1]) * 256 + bytes[i + 2]) * 256 + bytes[i + 3]
+        } else {
+            ((bytes[i + 3] * 256 + bytes[i + 2]) * 256 + bytes[i + 1]) * 256 + bytes[i]
+        }
+    }
+
+    /// A rational (two 32-bit numbers) at `at`.
+    fn rational(_ at: Int) -> Float {
+        let den = u32(at + 4)
+        if den == 0 { 0.0 / 0.0 } else { Float(u32(at)) / Float(den) }
+    }
+
+    /// The entries of the directory at `at`: (tag, type, count, value or
+    /// where it is).
+    fn entries(_ at: Int) -> [(Int, Int, Int, Int)] {
+        var out: [(Int, Int, Int, Int)] = []
+        let n = u16(at)
+        if n > 500 {
+            return out
+        }
+        for k in 0..n {
+            let e = at + 2 + k * 12
+            out.append((u16(e), u16(e + 2), u32(e + 4), e + 8))
+        }
+        out
+    }
+
+    /// An entry's text (ASCII, type 2).
+    fn ascii(_ entry: (Int, Int, Int, Int)) -> String {
+        let (_tag, _type, count, place) = entry
+        let at = if count > 4 { u32(place) } else { place }
+        var s = ""
+        for i in 0..max(count - 1, 0) {
+            let b = if base + at + i < bytes.count { bytes[base + at + i] } else { 0 }
+            if b == 0 {
+                break
+            }
+            s += Data(bytes: [b]).latin1
+        }
+        s
+    }
+
+    /// Degrees from three rationals (degrees, minutes, seconds).
+    fn degrees(_ entry: (Int, Int, Int, Int)) -> Float {
+        let (_tag, _type, count, place) = entry
+        let at = u32(place)
+        if count < 3 {
+            return rational(at)
+        }
+        rational(at) + rational(at + 8) / 60.0 + rational(at + 16) / 3600.0
+    }
+}
+
+/// Where a JPEG photo was taken, from its EXIF; nil when it has no place.
+public fn photoPlace(_ path: String) -> PhotoPlace? {
+    let head = readData(path, from: 0, count: 262144) ?? Data()
+    let b = head.bytes
+    if b.count < 4 || b[0] != 0xFF || b[1] != 0xD8 {
+        return nil
+    }
+    // The segments, to APP1 "Exif\0\0".
+    var at = 2
+    while at + 4 < b.count && b[at] == 0xFF {
+        let marker = b[at + 1]
+        let len = b[at + 2] * 256 + b[at + 3]
+        if marker == 0xE1 && at + 10 < b.count && b[at + 4] == 0x45 && b[at + 5] == 0x78 && b[at + 6] == 0x69 && b[at + 7] == 0x66 {
+            return exifPlace(head, b, at + 10)
+        }
+        if marker == 0xDA || len < 2 {
+            break
+        }
+        at += 2 + len
+    }
+    nil
+}
+
+fn exifPlace(_ d: Data, _ b: [Int], _ base: Int) -> PhotoPlace? {
+    if base + 8 > b.count {
+        return nil
+    }
+    let big = b[base] == 0x4D
+    let r = ExifReader(d: d, bytes: b, base: base, big: big)
+    var place = PhotoPlace()
+    var gps = -1
+    var exif = -1
+    for e in r.entries(r.u32(4)) {
+        if e.0 == 0x8825 {
+            gps = r.u32(e.3)
+        } else if e.0 == 0x8769 {
+            exif = r.u32(e.3)
+        }
+    }
+    if exif > 0 {
+        for e in r.entries(exif) {
+            if e.0 == 0x9003 {
+                place.taken = r.ascii(e)
+            }
+        }
+    }
+    if gps <= 0 {
+        return nil
+    }
+    var latRef = "N"
+    var lonRef = "E"
+    var altBelow = false
+    for e in r.entries(gps) {
+        match e.0 {
+            1 -> { latRef = r.ascii(e) }
+            2 -> { place.lat = r.degrees(e) }
+            3 -> { lonRef = r.ascii(e) }
+            4 -> { place.lon = r.degrees(e) }
+            5 -> { altBelow = r.bytes.count > r.base + e.3 && r.bytes[r.base + e.3] == 1 }
+            6 -> { place.altitude = r.rational(r.u32(e.3)) }
+            17 -> { place.direction = r.rational(r.u32(e.3)) }
+            _ -> {}
+        }
+    }
+    if latRef == "S" {
+        place.lat = -place.lat
+    }
+    if lonRef == "W" {
+        place.lon = -place.lon
+    }
+    if altBelow && place.altitude == place.altitude {
+        place.altitude = -place.altitude
+    }
+    if place.lat != place.lat || place.lon != place.lon || abs(place.lat) > 90.0 || abs(place.lon) > 180.0 || (place.lat == 0.0 && place.lon == 0.0) {
+        return nil
+    }
+    place
+}
+
+/// The JPEG photos in a list of files and folders (a folder's own photos,
+/// not its folders').
+public fn photoFiles(_ paths: [String]) -> [String] {
+    var out: [String] = []
+    for p in paths {
+        if isFolder(path: p) {
+            for name in listFolder(path: p) ?? [] {
+                let ext = name.fileExtension.lowercase()
+                if ext == "jpg" || ext == "jpeg" {
+                    out.append(joinPath(p, name))
+                }
+            }
+        } else {
+            let ext = p.fileExtension.lowercase()
+            if ext == "jpg" || ext == "jpeg" {
+                out.append(p)
+            }
+        }
+    }
+    out
+}
+
+/// A point layer of the photos that have a place: name (the file's), the
+/// photo's path, when it was taken, altitude and direction, lon and lat;
+/// and the files without a place.
+public fn photoLayer(_ files: [String], name: String) -> (cartography.Layer, [String]) {
+    var l = cartography.Layer(name: name, crs: cartography.lonLat(), geomKind: .point)
+    l.columns = [cartography.textColumn(name: "name", values: []), cartography.textColumn(name: "photo", values: []),
+                 cartography.textColumn(name: "taken", values: []),
+                 cartography.numberColumn(name: "altitude", values: []), cartography.numberColumn(name: "direction", values: []),
+                 cartography.numberColumn(name: "lon", values: []), cartography.numberColumn(name: "lat", values: [])]
+    var missing: [String] = []
+    for f in files {
+        if let p = photoPlace(f) {
+            l.addFeature(cartography.pointGeometry(p.lon, p.lat), values: [
+                cartography.Value.text(value: f.fileName), cartography.Value.text(value: f),
+                cartography.Value.text(value: photoTakenText(p.taken)),
+                numberValue(p.altitude), numberValue(p.direction), cartography.Value.num(value: p.lon), cartography.Value.num(value: p.lat)])
+        } else {
+            missing.append(f)
+        }
+    }
+    l.style.symbol = cartography.Symbol(fill: cartography.rgb(250, 140, 30), stroke: cartography.rgb(255, 255, 255), strokeWidth: 1.5, size: 9)
+    l.labels = cartography.LabelStyle(enabled: false, field: "name")
+    (l, missing)
+}
+
+// A number as a cell's value (NaN: empty).
+fn numberValue(_ v: Float) -> cartography.Value {
+    if v == v { cartography.Value.num(value: v) } else { cartography.Value.null }
+}
+
+/// "2026:11:30 14:05:09" as "2026-11-30 14:05".
+public fn photoTakenText(_ t: String) -> String {
+    if t.count < 16 {
+        return t
+    }
+    t.substring(from: 0, to: 10).replace(":", with: "-") + " " + t.substring(from: 11, to: 16)
+}
+
+/// Whether a value names a photo file on this computer (a feature's
+/// `photo` value), to show it.
+public fn isPhotoPath(_ v: String) -> Bool {
+    let ext = v.fileExtension.lowercase()
+    (ext == "jpg" || ext == "jpeg" || ext == "png") && v.hasPrefix("/") && fileExists(path: v)
+}
+
+/// The role of the layer geotagged photos are added to.
+public fn photosRole() -> String {
+    "photos"
+}

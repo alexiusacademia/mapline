@@ -56,13 +56,16 @@ public struct SavedProject {
     centerX: Float = 0.0
     centerY: Float = 0.0
     scale: Float = 0.0
+    /// Plot layouts (plot.tsl).
+    plots: [PlotLayout] = []
 }
 
 /// The project's text.
 public fn projectJson(_ ws: Workspace) -> String {
     let source = customBasemaps().first(where: { b in b.name == ws.basemap }) ?? cartography.TileSource()
     var p = SavedProject(projectPath: ws.path, basemap: ws.basemap, basemapSource: source, groups: ws.groups,
-                         centerX: ws.map.vp.centerX, centerY: ws.map.vp.centerY, scale: ws.map.vp.scale)
+                         centerX: ws.map.vp.centerX, centerY: ws.map.vp.centerY, scale: ws.map.vp.scale,
+                         plots: ws.plots)
     for (i, info) in ws.infos.enumerated() {
         if info.basemap {
             continue
@@ -120,6 +123,7 @@ public fn workspaceFromJson(_ text: String, path: String = "") -> Result<(Worksp
     }
     ws.setBasemap(p.basemap)
     ws.groups = p.groups
+    ws.plots = p.plots
     var problems: [String] = []
     for s in p.layers {
         var layer = cartography.Layer()

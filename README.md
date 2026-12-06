@@ -114,6 +114,17 @@ every push to main).
 - **Projects:** `.mapline` (JSON; SimpleMap's `.smap` projects open too), kept up to date automatically once saved. Layers from files are saved by path;
   layers made in the app (CSV, search results) or changed are saved inside.
 - Export the map as a PNG.
+- **Plot layouts** (Plot, File > Plot Layouts…, Cmd+P; `core/plot.tsl`,
+  `plotwindow.tsl`): the map on paper (A0–A4, Letter, Legal, Tabloid,
+  ARCH A–E, either way round) at 1:N, with a title block (logo,
+  revisions), index map, legend, north arrow, scale bar and graticule;
+  map books of numbered, overlapping sheets with a key map; a live
+  preview; Export PDF… (basemap tiles fetched first). Saved in projects.
+- **Geotagged photos** (`core/photos.tsl`): JPEG EXIF GPS → points of a
+  Photos layer; a clicked one shows its photo. **KML/KMZ image overlays**
+  (`core/overlays.tsl`): GroundOverlays kept in the data folder's
+  `overlays/` with world files (turned ones drawn upright), opened as
+  picture layers. Samples from `tools/make_sample_photos.py`.
 - **Updates:** Mapline looks for a newer version as it starts (at most
   once an hour) and every six hours while open, downloads it quietly,
   checks its SHA-256 and that it's signed by the same developer, and puts

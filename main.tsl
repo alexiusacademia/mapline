@@ -36,6 +36,9 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
     state drawMenu = false
     // The start card over an empty map was closed.
     state startClosed = false
+    // The Plot Layouts window (plotwindow.tsl) and its layout picked.
+    state showPlots = false
+    state plotPicked = -1
     state guideTopic = "start"
     state addingTiles = false
     state ticker = -1
@@ -159,6 +162,7 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
                         .padding(6)
                         .frame(width: 290)
                     }
+                ToolButton(icon: .print, label: "Plot", tip: "Plot layouts: the map on paper, with a title block, as a PDF (Cmd+P)", on: showPlots) { showPlots = true }
                 ToolButton(svg: iconRuler(), label: "Measure", tip: "Measure distances and areas on the ellipsoid (Cmd+M)", on: tool == "measure") { toggleMeasure() }
                 Separator()
                 IconButton(svg: iconFit(), tip: "Zoom to all layers (Cmd+0)") { ws.zoomToAll() }
@@ -313,9 +317,12 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
             MenuDivider()
             MenuItem("Add Layers…", shortcut: "cmd+shift+a") { addFiles() }
             MenuItem("Import CSV Points…", shortcut: "cmd+shift+i") { importCsv() }
+            MenuItem("Add Geotagged Photos…") { addPhotosDialog() }
+            MenuItem("Add a Folder of Photos…") { addPhotoFolder() }
             MenuItem("Add Tiles (XYZ or WMS)…") { addingTiles = true }
             MenuDivider()
             MenuItem("Export Map Image…", shortcut: "cmd+e") { exportImage() }
+            MenuItem("Plot Layouts…", shortcut: "cmd+p") { showPlots = true }
         }
         Menu("Edit") {
             MenuItem(if undos.isEmpty && !ws.dirty { "Undo" } else { "Undo Map Change" }, shortcut: "cmd+z") { undo() }
@@ -430,6 +437,10 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
         closeWindow()
     }
 
+    Window("Plot Layouts", isOpen: showPlots, width: 1240, height: 800) {
+        PlotWindow(ws: ws, picked: plotPicked, onExport: { k in exportPlot(k) })
+    }
+
     Window("Mapline Guide", isOpen: showGuide, width: 860, height: 640) {
         GuideView(topic: guideTopic)
     }
@@ -466,6 +477,63 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
                 elevText = ""
             }
         }
+    }
+
+    // ----- plots (core/plot.tsl, plotwindow.tsl) -----
+
+    // Writes layout `k`'s sheets to a PDF: first the basemap tiles every
+    // sheet needs (a few rounds at most; a tile that won't come is left
+    // out), then the pages.
+    fn exportPlot(_ k: Int) {
+        if k < 0 || k >= ws.plots.count {
+            return
+        }
+        let p = ws.plots[k]
+        if let path = saveFile(title: "Export the plot as a PDF", name: "{p.name}.pdf", types: ["pdf"]) {
+            let (centers, _cols) = core.sheetCenters(ws.map, p)
+            showNotice("Getting the basemap for {centers.count} sheet{if centers.count == 1 { "" } else { "s" }}…")
+            plotTiles(k, path, 0, 0)
+        }
+    }
+
+    // Gets sheet `i`'s tiles (round `round`), then the next sheet's; after
+    // the last, writes the PDF.
+    fn plotTiles(_ k: Int, _ path: String, _ i: Int, _ round: Int) {
+        if k >= ws.plots.count {
+            return
+        }
+        let p = ws.plots[k]
+        let (centers, _cols) = core.sheetCenters(ws.map, p)
+        if i > centers.count || (i == centers.count && !p.indexMap) {
+            writePlot(k, path)
+            return
+        }
+        // After the sheets, the index map's tiles.
+        let sm = if i == centers.count { core.sheetIndexMap(ws.map, p) } else { core.sheetMap(ws.map, p, centerX: centers[i].0, centerY: centers[i].1) }
+        if round >= 6 || cartography.tilesToFetch(sm).isEmpty {
+            plotTiles(k, path, i + 1, 0)
+            return
+        }
+        let _started = cartography.fetchTiles(sm, userAgent: cartography.tileUserAgent()) { paths in
+            plotTiles(k, path, i, round + 1)
+        }
+    }
+
+    fn writePlot(_ k: Int, _ path: String) {
+        let p = ws.plots[k]
+        let (centers, cols) = core.sheetCenters(ws.map, p)
+        let (w, h) = core.pageSize(p)
+        let credits = core.plotCredits(ws.map)
+        let map = ws.map
+        let ok = writePDF(path: path, title: p.title, width: w, height: h) { g in
+            for i in 0..centers.count {
+                if i > 0 {
+                    g.newPage()
+                }
+                core.drawSheet(g, map, p, k: i, centers: centers, cols: cols, credits: credits)
+            }
+        }
+        showNotice(if ok { "Saved {path.fileName} ({centers.count} sheet{if centers.count == 1 { "" } else { "s" }})" } else { "Couldn't write {path.fileName}" })
     }
 
     fn openGuide(_ topic: String) {
@@ -612,9 +680,38 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
             startCsv(path)
             return
         }
+        // A JPEG without a world file beside it: a photo, placed by its EXIF.
+        if (ext == "jpg" || ext == "jpeg") && !hasWorldFile(path) {
+            addPhotos([path])
+            return
+        }
+        // A KML or KMZ's pictures (GroundOverlay), as picture layers.
+        var overlays: [(String, String)] = []
+        var missed = 0
+        if ext == "kml" || ext == "kmz" {
+            let (found, notHad) = core.overlayPictures(path)
+            overlays = found
+            missed = notHad
+        }
         match cartography.readLayers(path) {
-            .failure(e) -> alert("Couldn't open {path.fileName}", message: e.message, kind: .error)
+            .failure(e) -> {
+                if overlays.isEmpty {
+                    alert("Couldn't open {path.fileName}", message: e.message, kind: .error)
+                } else {
+                    addOverlays(path, overlays, missed, group: "")
+                }
+            }
             .ok(layers) -> {
+                if !overlays.isEmpty {
+                    // The file's placemarks and pictures together, in a group.
+                    let group = ws.newGroup(path.fileName.replace("." + path.fileExtension, with: ""))
+                    for (k, l) in layers.enumerated() {
+                        let id = ws.addLayer(l, path: path, group: group, part: k)
+                        let _i = id
+                    }
+                    addOverlays(path, overlays, missed, group: group)
+                    return
+                }
                 let first = ws.idsTopFirst().isEmpty
                 var last = 0
                 for (k, l) in layers.enumerated() {
@@ -631,6 +728,61 @@ app Mapline(title: "Mapline", width: 1200, height: 780, documentTypes: ["mapline
                 showNotice("Added {path.fileName}")
             }
         }
+    }
+
+    // Whether a picture has a world file beside it (.jgw, .jpgw, .pgw, .wld).
+    fn hasWorldFile(_ path: String) -> Bool {
+        let stem = path.substring(from: 0, to: path.count - path.fileExtension.count)
+        let ext = path.fileExtension.lowercase()
+        let world = ext.substring(from: 0, to: 1) + ext.substring(from: ext.count - 1, to: ext.count) + "w"
+        fileExists(path: stem + world) || fileExists(path: stem + ext + "w") || fileExists(path: stem + "wld")
+    }
+
+    // A KML's pictures (kept as files with world files) as picture layers.
+    fn addOverlays(_ path: String, _ overlays: [(String, String)], _ missed: Int, group: String) {
+        for (file, name) in overlays {
+            match cartography.readLayers(file) {
+                .ok(layers) -> {
+                    if !layers.isEmpty {
+                        var l = layers[0]
+                        l.name = name
+                        let _id = ws.addLayer(l, path: file, group: group)
+                    }
+                }
+                .failure(e) -> {}
+            }
+        }
+        if ws.idsTopFirst().count == overlays.count {
+            ws.zoomToAll()
+        }
+        showNotice("Added {path.fileName}: {overlays.count} picture{if overlays.count == 1 { "" } else { "s" }} laid over the map{if missed > 0 { "; {missed} on the web or missing weren't" } else { "" }}")
+    }
+
+    fn addPhotosDialog() {
+        let files = openFiles(title: "Add geotagged photos", types: ["jpg", "jpeg"])
+        if !files.isEmpty {
+            addPhotos(files)
+        }
+    }
+
+    fn addPhotoFolder() {
+        if let folder = chooseFolder(title: "Add the geotagged photos in a folder") {
+            addPhotos(core.photoFiles([folder]))
+        }
+    }
+
+    // Photos with a place go to the Photos layer; the others are counted.
+    fn addPhotos(_ files: [String]) {
+        let first = ws.idsTopFirst().isEmpty
+        let (id, added, missing) = ws.addPhotos(files)
+        if id < 0 {
+            showNotice(if files.count == 1 { "{files[0].fileName} has no place in it (no GPS in its EXIF)" } else { "None of the {files.count} photos has a place in it" })
+            return
+        }
+        if first {
+            ws.zoomTo(id)
+        }
+        showNotice("{added} photo{if added == 1 { "" } else { "s" }} added to Photos{if missing.isEmpty { "" } else { "; {missing.count} had no place in them" }}")
     }
 
     fn forgetBasemap(_ name: String) {

@@ -266,4 +266,37 @@ check "$OUT/18.log" 'Text "Start your map"' "an empty map shows the start card"
 check "$OUT/18.log" 'Text "Editing Polygons"' "Draw > New Polygon Layer starts drawing"
 check "$OUT/18.log" 'Text "Opacity"' "the selected layer has an opacity slider"
 
+# A plot layout, made from the map and exported as a PDF.
+rm -rf "$MAPLINE_DATA"
+rm -f "$OUT/19-plot.pdf"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+answer \"$S/ph-cities.csv\"; click \"Import CSV…\"; wait 0.5; click \"Import\"; wait 1
+click \"Plot\"; wait 0.5
+window \"Plot Layouts\"
+click \"New Layout\"; wait 1
+snapshot $OUT/19-plot.png
+answer \"$OUT/19-plot.pdf\"; click \"Export PDF…\"; wait 6
+tree" ./build/mapline > "$OUT/19.log" 2>&1 || true
+check "$OUT/19.log" 'Text "Plot 1"' "a plot layout made"
+if [ -s "$OUT/19-plot.pdf" ]; then echo "ok    the plot exported as a PDF"; else echo "FAIL  the plot exported as a PDF"; fail=1; fi
+
+# A KMZ's pictures laid over the map, with its placemark, in a group;
+# geotagged photos dropped become points, and a clicked one shows.
+rm -rf "$MAPLINE_DATA"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+drop \"$S/overlay.kmz\"; wait 2
+tree" ./build/mapline > "$OUT/20.log" 2>&1 || true
+check "$OUT/20.log" 'Text "Bay picture"' "a KMZ's ground overlay opened as a picture"
+check "$OUT/20.log" 'Text "Turned picture"' "a turned ground overlay opened upright"
+rm -rf "$MAPLINE_DATA"
+TESSEL_SCRIPT="size 1200 780; wait 0.5
+drop \"$S/photos/rizal-park.jpg\"; wait 1
+drop \"$S/photos/intramuros.jpg\"; wait 1
+drop \"$S/photos/no-place.jpg\"; wait 1
+click 745 398; wait 1
+snapshot $OUT/21-photo.png
+tree" ./build/mapline > "$OUT/21.log" 2>&1 || true
+check "$OUT/21.log" 'Text "Photos"' "geotagged photos made a Photos layer"
+check "$OUT/21.log" 'Image ".*rizal-park.jpg"' "a clicked photo point shows its photo"
+
 [ $fail = 0 ] && echo "smoke: all passed" || { echo "smoke: failures"; exit 1; }

@@ -857,3 +857,97 @@ test "elevations from Terrain Tiles: the tile, the pixel and the value" {
     expect(core.elevationZoom(scale: 50000000.0, lat: 14.5) == 4)
     expect(core.elevationText(2934.6) == "Elev. 2,935 m" && core.elevationText(-12.2) == "Elev. −12 m")
 }
+
+test "plot layouts: paper, scale, sheets of a map book, and the project keeps them" {
+    var p = core.PlotLayout(paper: "A3", landscape: true)
+    let (w, h) = core.pageSize(p)
+    expect(w == 1190.55 && h == 841.89)
+    p.landscape = false
+    expect(core.pageSize(p).0 == 841.89)
+    expect(core.paperNames().contains("ARCH D") && core.paperNames().contains("Letter"))
+    expect(core.roundScale(23817.0) == 25000.0 && core.roundScale(9000.0) == 10000.0 && core.roundScale(180000.0) == 200000.0)
+    expect(core.dmsLabel(14.5, latitude: true) == "14°30′N" && core.dmsLabel(-121.0416666, latitude: false) == "121°02′30″W")
+    expect(core.graticuleStep(10.0) == 2.0 && core.graticuleStep(0.5) == 1.0 / 6.0)
+    expect(core.revisionLabel(0) == "0" && core.revisionLabel(1) == "A" && core.revisionLabel(3) == "C")
+    // A sheet's frame at 1:N covers N times its size on the ground: an A3
+    // landscape frame is wider than it's tall.
+    var ws = core.startWorkspace(basemap: "None")
+    let (cx, cy) = ws.map.crs.fromWGS84(121.0, 14.5)
+    var q = core.PlotLayout(paper: "A3", landscape: true, scale: 50000.0, centerX: cx, centerY: cy)
+    let (fw, fh) = core.frameSpan(ws.map, q, centerX: cx, centerY: cy)
+    let s = core.sheetBoxes(q)
+    // Web Mercator metres at 14.5°: ground metres × 1 / cos(lat).
+    let groundW = s.frame.width() / 72.0 * 0.0254 * 50000.0
+    expect(abs(fw * cos(14.5 * pi / 180.0) - groundW) / groundW < 0.01)
+    expect(fw > fh)
+    // A map book three frames wide and two high (less the overlap).
+    q.book = true
+    q.overlap = 0.0
+    q.bookMinX = cx - fw * 1.4
+    q.bookMaxX = cx + fw * 1.4
+    q.bookMinY = cy - fh * 0.9
+    q.bookMaxY = cy + fh * 0.9
+    let (centers, cols) = core.sheetCenters(ws.map, q)
+    expect(cols == 3 && centers.count == 6)
+    expect(centers[0].0 < centers[1].0 && centers[0].1 > centers[3].1)
+    // Kept in the project.
+    ws.plots = [q]
+    match core.workspaceFromJson(core.projectJson(ws)) {
+        .ok(back) -> expect(back.0.plots.count == 1 && back.0.plots[0].book && back.0.plots[0].scale == 50000.0)
+        .failure(e) -> expect(false)
+    }
+}
+
+test "geotagged photos: their place from EXIF, little- and big-endian" {
+    let folder = joinPath(currentFolder(), "samples/photos")
+    // (Pillow reads the same numbers from these files.)
+    let a = core.photoPlace(joinPath(folder, "rizal-park.jpg")) ?? core.PhotoPlace()
+    expect(abs(a.lat - 14.5826) < 0.00001 && abs(a.lon - 120.9787) < 0.00001)
+    expect(a.altitude == 12.0 && a.direction == 270.0 && a.taken == "2026:11:28 08:15:00")
+    let b = core.photoPlace(joinPath(folder, "intramuros.jpg")) ?? core.PhotoPlace()
+    expect(abs(b.lat - 14.5896) < 0.00001 && abs(b.lon - 120.9747) < 0.00001 && b.direction == 45.0)
+    let c = core.photoPlace(joinPath(folder, "taal-lake.jpg")) ?? core.PhotoPlace()
+    expect(c.lat < 0.0 && c.lon < 0.0)
+    expect(core.photoPlace(joinPath(folder, "no-place.jpg")) == nil)
+    let files = core.photoFiles([folder])
+    expect(files.count == 4)
+    let (layer, missing) = core.photoLayer(files, name: "Photos")
+    expect(layer.geoms.count == 3 && missing.count == 1 && missing[0].hasSuffix("no-place.jpg"))
+    expect(layer.fieldNames() == ["name", "photo", "taken", "altitude", "direction", "lon", "lat"])
+    expect(core.photoTakenText("2026:11:28 08:15:00") == "2026-11-28 08:15")
+    expect(core.isPhotoPath(joinPath(folder, "rizal-park.jpg")) && !core.isPhotoPath("rizal-park.jpg"))
+}
+
+test "KML ground overlays: read, kept with a world file, and opened as pictures" {
+    let kml = "<kml><Document><GroundOverlay><name>One</name><Icon><href>a.png</href></Icon><LatLonBox><north>2</north><south>0</south><east>4</east><west>0</west></LatLonBox></GroundOverlay><kml:GroundOverlay><Icon><href>b.jpg</href></Icon><kml:LatLonBox><kml:north>1</kml:north><kml:south>0</kml:south><kml:east>1</kml:east><kml:west>0</kml:west><kml:rotation>90</kml:rotation></kml:LatLonBox></kml:GroundOverlay></Document></kml>"
+    let os = core.groundOverlays(kml)
+    expect(os.count == 2 && os[0].name == "One" && os[0].href == "a.png" && os[0].north == 2.0 && os[0].east == 4.0)
+    expect(os[1].href == "b.jpg" && os[1].rotation == 90.0)
+    // A 4 × 2 picture over 4° × 2°: a degree a pixel, the top left pixel's
+    // middle at (0.5, 1.5).
+    let w = core.overlayWorldFile(os[0], width: 4, height: 2).split("\n")
+    expect(parseFloat(w[0]).value() == 1.0 && parseFloat(w[3]).value() == -1.0 && parseFloat(w[4]).value() == 0.5 && parseFloat(w[5]).value() == 1.5)
+    // Turned a quarter: across the picture goes up the map.
+    let r = core.overlayWorldFile(os[1], width: 1, height: 1).split("\n")
+    expect(abs(parseFloat(r[0]).value() ?? 9.0) < 0.000001 && abs((parseFloat(r[1]).value() ?? 0.0) - 1.0) < 0.000001)
+    // A KMZ: its pictures come out of the zip; one on the web is left out.
+    let (pictures, missed) = core.overlayPictures(joinPath(currentFolder(), "samples/overlay.kmz"))
+    expect(pictures.count == 2 && missed == 1 && pictures[0].1 == "Bay picture")
+    // The turned one is made upright (a bigger box) and opens too.
+    expect(pictures[1].0.hasSuffix("-upright.png"))
+    match cartography.readLayers(pictures[1].0) {
+        .ok(turned) -> expect(turned.count == 1 && turned[0].extent().width() > 0.3)
+        .failure(e) -> expect(false)
+    }
+    // A picture turned a quarter: 4 × 2 becomes 2 × 4.
+    let (tw, th, _tp, tb) = core.turnedPicture(core.GroundOverlay(north: 1, south: 0, east: 2, west: 0, rotation: 90), 4, 2, [1, 2, 3, 4, 5, 6, 7, 8])
+    expect(tw == 2 && th == 4 && abs(tb.east - tb.west - 1.0) < 0.000001)
+    match cartography.readLayers(pictures[0].0) {
+        .ok(layers) -> {
+            expect(layers.count == 1 && layers[0].kind == .raster)
+            let b = layers[0].extent()
+            expect(abs(b.minX - 120.6) < 0.001 && abs(b.maxY - 14.7) < 0.001)
+        }
+        .failure(e) -> expect(false)
+    }
+}
